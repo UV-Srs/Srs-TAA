@@ -107,6 +107,41 @@ def _pill(text: str, color, bg) -> Table:
 
 
 DEC_PILL = {"Approved": (OK_C, OK_BG), "On hold": (WARN_C, WARN_BG), "Rejected": (NG_C, NG_BG)}
+# The stored decision stays "Approved"; on a bad item it reads as Conditionally OK, with the supervisor's reason.
+DEC_LABEL = {"Approved": "Conditionally OK"}
+
+
+def _changes_table(lot: dict, parts: list, title_of: dict, width: float) -> List[Any]:
+    """Every check the supervisor changed from the operator's answer: item, check, both answers, the item's
+    decision and the supervisor's remark. Empty when nothing was changed."""
+    svd = lot.get("svd") or {}
+    remarks = lot.get("cRemarks") or {}
+    rows = []
+    for k, p in enumerate(parts):
+        if not p:
+            continue
+        op_ng = [n["id"] for n in p.get("ng", [])] if p.get("r") == "NG" else []
+        sup_ng = (svd.get(str(k)) or {}).get("ng", op_ng) if str(k) in svd else op_ng
+        d = p.get("disp") if p.get("r") == "NG" else (svd.get(str(k)) or {}).get("d")
+        for cid in sorted(set(op_ng) ^ set(sup_ng), key=lambda x: (len(str(x)), str(x))):
+            was_no = cid in op_ng
+            rows.append([
+                Paragraph(f"<b>{k + 1}</b>", S_TXT), Paragraph(esc(title_of.get(cid, cid)), S_TXT),
+                Paragraph(f'<font color="{(NG_C if was_no else OK_C).hexval()}"><b>{"Not OK" if was_no else "OK"}</b></font>', S_TXT),
+                Paragraph(f'<font color="{(OK_C if was_no else NG_C).hexval()}"><b>{"OK" if was_no else "Not OK"}</b></font>', S_TXT),
+                Paragraph(esc(DEC_LABEL.get(d, d) if d else "Not decided"), S_TXT),
+                Paragraph(esc((remarks.get(str(k)) or {}).get(cid) or "—"), S_SMALL),
+            ])
+    if not rows:
+        return []
+    head = [Paragraph(h, S_TH) for h in ("ITEM", "CHECK", "OPERATOR", "SUPERVISOR", "ITEM DECISION", "REMARK")]
+    t = Table([head] + rows, colWidths=[14 * mm, width * 0.22, 20 * mm, 22 * mm, 30 * mm,
+                                        width - 14 * mm - width * 0.22 - 20 * mm - 22 * mm - 30 * mm],
+              repeatRows=1, hAlign="LEFT")
+    t.setStyle(_base_style())
+    return _section(f"Checks changed by the supervisor ({len(rows)})") + [t]
+
+
 EFFECT = {"Approved": "Changed to good", "Rejected": "Confirmed bad", "On hold": "Held for later decision"}
 
 
@@ -140,11 +175,12 @@ def _review_changes(lot, parts, bad, spots, spot, title_of, oos, sup_name, width
             names = ", ".join(title_of.get(n["id"], n["id"]) for n in q["ng"])
             rows.append([Paragraph(f"<b>Item {k + 1}</b>", S_TXT),
                          Paragraph(f'<font color="{NG_C.hexval()}"><b>Bad</b></font>  {esc(names)}', S_TXT),
-                         _pill(d, *DEC_PILL[d]) if d in DEC_PILL else Paragraph("Not decided", S_SMALL),
+                         _pill(DEC_LABEL.get(d, d), *DEC_PILL[d]) if d in DEC_PILL else Paragraph("Not decided", S_SMALL),
                          Paragraph(esc(EFFECT.get(d, "")), S_SMALL)])
         t = Table(rows, colWidths=cols, repeatRows=1, hAlign="LEFT")
         t.setStyle(_base_style())
         out += label("Items the operator marked bad") + [t]
+    out += _changes_table(lot, parts, title_of, width)
     if spots:
         rows = [[Paragraph(h, S_TH) for h in ("ITEM", "OPERATOR RESULT", "SUPERVISOR RESULT", "EFFECT")]]
         for k in spots:
@@ -388,12 +424,13 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
             d = p.get("disp")
             rows.append([Paragraph(f"<b>Item {k + 1}</b>", S_TXT),
                          Paragraph(esc(", ".join(title_of.get(n["id"], n["id"]) for n in p["ng"])), S_TXT),
-                         Paragraph(f'<font color="{DEC_COLOR[d].hexval()}"><b>{esc(d)}</b></font>' if d else "—", S_TXT)])
+                         Paragraph(f'<font color="{DEC_COLOR[d].hexval()}"><b>{esc(DEC_LABEL.get(d, d))}</b></font>' if d else "—", S_TXT)])
         tbl = Table(rows, colWidths=[25 * mm, width - 75 * mm, 50 * mm], repeatRows=1, hAlign="LEFT")
         tbl.setStyle(_base_style(style))
         story.append(tbl)
     else:
         story.append(Paragraph("No bad items in this lot.", S_TXT))
+    story += _changes_table(lot, parts, title_of, width)
 
     # ---------------- spot checks ----------------
     story = blocks.setdefault("spot", [])

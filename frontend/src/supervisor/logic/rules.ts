@@ -1,4 +1,4 @@
-import { SPOT_CHECKS, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
+import { DEFAULT_SPOT_CHECKS, MIN_REMARK_LEN, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
 import { lotTsMs } from './format';
 
 /**
@@ -53,13 +53,12 @@ export function itemById(ws: Workspace, id: string): CheckItem | undefined {
   return undefined;
 }
 
-/** Prototype st(p, v): bad outside min/max, warn within 10% of the range from a limit. */
+/** st(p, v): only two results, good (within min..max, limits included) or bad (below min or above max). */
 export function st(p: DimensionParam, v: number | null | undefined): '' | 'bad' | 'warn' | 'good' {
   if (v == null) return '';
   if (p.min == null || p.max == null) return 'good';
-  const b = (p.max - p.min) * 0.1, e = 1e-9;
+  const e = 1e-9;
   if (v < p.min - e || v > p.max + e) return 'bad';
-  if (v < p.min + b - e || v > p.max - b + e) return 'warn';
   return 'good';
 }
 
@@ -167,7 +166,7 @@ export const sampleTotal = (ws: Workspace, l: Lot, j: number): number =>
 /** Item still to do: a bad item without a decision, or a sample with readings the supervisor still has to enter. */
 export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   // A bad item (operator's, or found bad by the supervisor) with no decision yet
-  if (itemDecision(l, k) === null) return true;
+  if (itemDecision(l, k) === null || needsRemark(l, k)) return true;
   return false;
 };
 
@@ -184,6 +183,10 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 /** Prototype spotsOf: item indexes with a supervisor spot check, in item order. */
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
+
+/** How many spot checks the lot's sheet stored (kept for old data; no longer drives the review). */
+export const spotLimitOf = (l: Lot): number =>
+  Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
 
 /** Spot checks are auto-picked by the system at submit time; none required manually. */
 export const spotsNeeded = (_l: Lot): number => 0;
@@ -211,6 +214,44 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
   return undefined;
 }
 
+/** The supervisor's remark on one check of item k (empty when none was written). */
+export const checkRemarkOf = (l: Lot, k: number, checkId: string): string => l.cRemarks?.[String(k)]?.[checkId] ?? '';
+
+/**
+ * The checks of item k that need a remark: every check whose answer the supervisor changed from the
+ * operator's (either way). Same rule as the server.
+ */
+export const remarkCheckIds = (l: Lot, k: number): Set<string> => {
+  const p = l.parts[k];
+  if (!p) return new Set();
+  const op = new Set(p.r === 'NG' ? p.ng.map((n) => n.id) : []);
+  const sup = effAns(l, k);
+  const ids = new Set<string>();
+  op.forEach((id) => { if (!sup.has(id)) ids.add(id); });
+  sup.forEach((id) => { if (!op.has(id)) ids.add(id); });
+  return ids;
+};
+
+/** A check that needs a remark and has no usable one yet. */
+export const checkNeedsRemark = (l: Lot, k: number, checkId: string): boolean =>
+  remarkCheckIds(l, k).has(checkId) && checkRemarkOf(l, k, checkId).trim().length < MIN_REMARK_LEN;
+
+/** How many checks of item k still need a remark. */
+export const missingRemarks = (l: Lot, k: number): number =>
+  [...remarkCheckIds(l, k)].filter((id) => checkRemarkOf(l, k, id).trim().length < MIN_REMARK_LEN).length;
+
+/** The lot's remarks with item k's cleaned up: only checks that still need one keep theirs (same as the server). */
+export const prunedRemarks = (l: Lot, k: number): Record<string, Record<string, string>> => {
+  const all = { ...(l.cRemarks ?? {}) };
+  const need = remarkCheckIds(l, k);
+  const kept = Object.fromEntries(Object.entries(all[String(k)] ?? {}).filter(([id]) => need.has(id)));
+  if (Object.keys(kept).length) all[String(k)] = kept; else delete all[String(k)];
+  return all;
+};
+
+/** The item has a check the supervisor changed (or accepted) that still has no remark. */
+export const needsRemark = (l: Lot, k: number): boolean => missingRemarks(l, k) > 0;
+
 /**
  * The supervisor's status of item k. Bad items (the operator's, or good items the supervisor found
  * bad) are decided: Approved / On hold / Rejected. Other good items can be spot checked.
@@ -218,7 +259,7 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
 export function svStatusItem(l: Lot, k: number): ItemStatus {
   const d = itemDecision(l, k);
   if (d !== undefined) {
-    if (!d) return 'todo';
+    if (!d || needsRemark(l, k)) return 'todo';
     return d === 'Rejected' ? 'rejected' : d === 'On hold' ? 'hold' : 'approved';
   }
   if (l.spot?.[String(k)]) return 'spot';
@@ -228,7 +269,7 @@ export function svStatusItem(l: Lot, k: number): ItemStatus {
 /** Prototype SV_TAG: [pill class, text] for the item list. */
 export const SV_TAG: Partial<Record<ItemStatus, [string, string]>> = {
   // A good spot check reads as Approved; the ★ next to the item already marks it as a spot check.
-  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Approved'],
+  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Conditionally OK'],
 };
 
 /** Prototype effAns: the checks answered No for item k (the supervisor's answers, else the operator's). */
@@ -318,7 +359,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     });
     sampleChecks(ws, l, s).forEach((c) => { if (checkValue(l, c, s) == null) ownMissing++; });
   }
-  const dec = b.filter((i) => !!itemDecision(l, i)).length;
+  const dec = b.filter((i) => !!itemDecision(l, i) && !needsRemark(l, i)).length;
   const spot = spotsDone(ws, l);
   const spotNeed = spotsNeeded(l);
   return {

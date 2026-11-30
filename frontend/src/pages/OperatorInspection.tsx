@@ -230,7 +230,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
     }
     return null;
   };
-  /** Every check starts unanswered: the operator taps Yes or No (or Select all) for each one. */
+  /** Every check starts unanswered: the operator taps OK or Not OK (or All OK) for each one. */
   const answerFor = (item: ControlItem, n: number): PassFail | null =>
     (n === current ? draft[item.item_id!] : undefined) || savedAnswer(item, n);
   const currentProblems = checks.filter((c) => answerFor(c, current) === 'Fail').length;
@@ -336,7 +336,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
     setDraft((d) => ({ ...d, [item.item_id!]: value }));
     setMsg('');
   };
-  const answerAllYes = () => {
+  const answerAllOk = () => {
     if (isLocked) return;
     setDraft(Object.fromEntries(checks.map((c) => [c.item_id!, 'Pass' as PassFail])));
     setMsg('');
@@ -478,7 +478,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
     : msg.startsWith('!')
     ? <b className="ng">{msg.slice(1)}</b>
     : unanswered
-    ? 'Answer Yes or No for every check. Select all sets them all to Yes.'
+    ? 'Mark every check OK or Not OK. All OK sets them all to OK.'
     : msg;
 
   return (
@@ -553,16 +553,16 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
                   <h2>Item {current} <span className="opi-of">of {pieceCount}</span></h2>
                   <p>
                     {isLocked
-                      ? (currentProblems ? <b>{currentProblems} problem{currentProblems > 1 ? 's' : ''}</b> : 'All checks Yes')
+                      ? (currentProblems ? <b>{currentProblems} problem{currentProblems > 1 ? 's' : ''}</b> : 'All checks OK')
                       : unanswered
                       ? `${unanswered} of ${checks.length} checks not answered yet`
                       : currentProblems
                       ? <b>{currentProblems} problem{currentProblems > 1 ? 's' : ''} marked</b>
-                      : 'All checks answered Yes'}
+                      : 'All checks marked OK'}
                   </p>
                 </div>
                 {!isLocked && (
-                  <button type="button" className="opi-btn opi-selall" onClick={answerAllYes}>✓ Select all</button>
+                  <button type="button" className="opi-btn opi-selall" onClick={answerAllOk}>✓ All OK</button>
                 )}
               </div>
 
@@ -707,13 +707,13 @@ const CheckCard: React.FC<{
         {limits && <span>Limits: {limits}</span>}
         {item.application_method && <small>{item.application_method}</small>}
       </span>
-      <span className="opi-ynb" role="group" aria-label={`${item.control_item_name}: yes or no`}>
+      <span className="opi-ynb" role="group" aria-label={`${item.control_item_name}: OK or Not OK`}>
         <button
           type="button"
           className={`opi-yb ${yes ? 'on' : ''}`}
           aria-pressed={yes}
-          aria-label={`Yes, ${item.control_item_name} is OK`}
-          title="Yes"
+          aria-label={`OK, ${item.control_item_name} is OK`}
+          title="OK"
           disabled={readOnly}
           onClick={() => onAnswer('Pass')}
         >
@@ -723,8 +723,8 @@ const CheckCard: React.FC<{
           type="button"
           className={`opi-nb ${no ? 'on' : ''}`}
           aria-pressed={no}
-          aria-label={`No, ${item.control_item_name} is not OK`}
-          title="No"
+          aria-label={`Not OK, ${item.control_item_name} is not OK`}
+          title="Not OK"
           disabled={readOnly}
           onClick={() => onAnswer('Fail')}
         >

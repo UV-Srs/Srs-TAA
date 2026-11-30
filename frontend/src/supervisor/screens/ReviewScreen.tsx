@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DimensionParam, Lot, Workspace } from '../data';
+import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
-  ITEM_FILTERS, SV_TAG, checkValue, dimValue, effAns, fmt, itemDecision, nItems, nSamples, paramsOf, sampleChecks,
+  ITEM_FILTERS, SV_TAG, checkNeedsRemark, checkRemarkOf, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkCheckIds, sampleChecks,
   sampleParams, spotDimValue, spotMissing, spotUsesSample, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
@@ -44,6 +44,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   // ---------------- sidebar ----------------
 
   const [jump, setJump] = useState('');
+  const [editKey, setEditKey] = useState<string | null>(null);   // the remark box being edited (lot:item:check)
   const goJump = () => { if (!c.jumpgo(jump)) setJump(''); };
 
   const visible = svVisibleItems(ws, L, c.svFilt);
@@ -128,11 +129,18 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const saved = effAns(L, i);
   const ans: Record<string, 'Y' | 'N'> = Object.fromEntries(ITEMS.map((x) => [x.id, saved.has(x.id) ? 'N' : 'Y']));
 
+  // Cards that need a remark: a check the supervisor changed (either way), or one still No on a Conditionally OK item.
+  const remarkIds = remarkCheckIds(L, i);
   const cards = ITEMS.map((x, n) => {
     const no = ans[x.id] === 'N';
     const changed = !!p && no !== opNg.has(x.id);
+    // The box stays open while it is empty, too short, or being typed in; once saved it folds into a short note.
+    const ekey = `${L.id}:${i}:${x.id}`;
+    const needsBox = !!p && remarkIds.has(x.id);
+    const boxOpen = needsBox && (checkNeedsRemark(L, i, x.id) || editKey === ekey);
+    const note = needsBox && !boxOpen ? checkRemarkOf(L, i, x.id).trim() : '';
     return (
-      <div key={x.id} className={`fcard yn ${!p ? '' : no ? 'bad' : 'good'} ${changed ? 'chg' : ''}`}>
+      <div key={x.id} className={`fcard yn ${!p ? '' : no ? 'bad' : 'good'} ${changed ? 'chg' : ''} ${boxOpen ? 'wide' : ''}`}>
         <span className="fn">{n + 1}</span>
         <span className="fb">
           <b>{x.t}</b>
@@ -141,6 +149,12 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             {x.method}
             {changed && <>{x.method ? ' · ' : ''}<em>Operator: {opNg.has(x.id) ? 'No' : 'Yes'}, changed by supervisor</em></>}
           </small>
+          {note && (
+            <span className="cardnote">
+              <b>Remark:</b> <span className="cardnote-t" title={note}>{note}</span>
+              <button type="button" className="linkbtn" onClick={() => setEditKey(ekey)}>Edit</button>
+            </span>
+          )}
         </span>
         {p ? (
           <span className="ynb ynb2">
@@ -148,6 +162,27 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <button className={`nb2 ${no ? 'on' : ''}`} onClick={() => c.svans(x.id, 'N')} aria-label={`${x.t}: no`} aria-pressed={no}>✕</button>
           </span>
         ) : <span className="roic" aria-label="Not checked">—</span>}
+        {boxOpen && (
+          <div className="cardwhy">
+            <label htmlFor={`svwhy-${x.id}`}>
+              {no ? 'Why did you mark this Not OK?' : 'Why did you approve this?'}
+            </label>
+            <textarea
+              id={`svwhy-${x.id}`}
+              value={checkRemarkOf(L, i, x.id)}
+              onChange={(e) => c.setCheckRemark(i, x.id, e.target.value)}
+              onFocus={() => setEditKey(ekey)}
+              onBlur={() => { if (!checkNeedsRemark(L, i, x.id)) setEditKey(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+              autoFocus
+              rows={2}
+              maxLength={1000}
+              placeholder={`Write the reason (required, at least ${MIN_REMARK_LEN} characters)`}
+              aria-invalid={checkNeedsRemark(L, i, x.id)}
+            />
+            {checkNeedsRemark(L, i, x.id) && <span className="err">Required: at least {MIN_REMARK_LEN} characters. The lot can't be saved without it.</span>}
+          </div>
+        )}
       </div>
     );
   });
@@ -162,10 +197,13 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <b>Your decision</b> for this bad item. Changes to the checks above are saved automatically.
       </span>
       <div className="decrow">
-        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Approve</button>
+        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Conditionally OK</button>
         <button className={`btn big ${disp === 'On hold' ? 'warn' : ''}`} aria-pressed={disp === 'On hold'} onClick={() => c.svdecide('On hold')}>‖ On hold</button>
         <button className={`btn big ${disp === 'Rejected' ? 'danger' : ''}`} aria-pressed={disp === 'Rejected'} onClick={() => c.svdecide('Rejected')}>✕ Reject</button>
       </div>
+      {needsRemark(L, i) && (
+        <p className="sub err" role="alert">Write a remark on each changed check above. The lot can't be saved without them.</p>
+      )}
     </div>
   );
   const goodNote = p && !needsDecision && (

@@ -203,6 +203,8 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
+    # Kept only so saved templates round-trip; spot checks are now picked by the system at Save.
+    spot_check_count: int = Field(default=5, ge=1, le=100)
     control_items: List[ControlItemCreate] = Field(default=[], min_length=1)
 
     @field_validator("sheet_id")
@@ -260,6 +262,7 @@ class SheetTemplateResponse(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
+    spot_check_count: int = 5
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
@@ -508,6 +511,7 @@ class SupervisorSpotReadingRequest(BaseModel):
 
 class SupervisorItemRequest(BaseModel):
     ng: List[str] = []              # check ids the supervisor answered No (empty = all Yes)
+    remarks: Optional[Dict[str, str]] = None   # {check id: why it was changed}; None keeps the saved ones
 
 class SupervisorCommentRequest(BaseModel):
     comment: Optional[str] = None
