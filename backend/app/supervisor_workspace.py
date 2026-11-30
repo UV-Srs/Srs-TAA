@@ -41,19 +41,37 @@ PROTO_STATUS = {
 }
 REVIEWABLE = {"OPERATOR_APPROVED", "OPERATOR_REJECTED", "SUPERVISOR_IN_PROGRESS", "ON_HOLD"}
 COMPLETED = {"APPROVED", "REJECTED"}
-# Prototype: the supervisor spot checks 3 items the operator marked good.
-SPOT_CHECKS = 3
+# Fallback when a sheet has no value: the supervisor spot checks this many items the operator marked
+# good. Each sheet sets its own number (SheetTemplate.spot_check_count, edited by the admin).
+DEFAULT_SPOT_CHECKS = 5
 
 
-def spots_needed(parts: List[Optional[Dict[str, Any]]]) -> int:
-    """3 spot checks, or fewer when the lot has fewer good items to pick from."""
-    return min(SPOT_CHECKS, sum(1 for p in parts if p and p["r"] == "OK"))
+def spot_limit(template: Optional["SheetTemplate"]) -> int:
+    """How many spot checks this lot's sheet asks the supervisor for."""
+    n = getattr(template, "spot_check_count", None) if template else None
+    return n if isinstance(n, int) and n > 0 else DEFAULT_SPOT_CHECKS
+
+
+def spots_needed(parts: List[Optional[Dict[str, Any]]], limit: int = DEFAULT_SPOT_CHECKS) -> int:
+    """The sheet's spot-check count, or fewer when the lot has fewer good items to pick from."""
+    return min(limit, sum(1 for p in parts if p and p["r"] == "OK"))
 
 
 def lot_spots(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, Any]]:
     """Spot checks keyed by item index (prototype L.spot), dropping keys no longer in the lot."""
     raw = (review.spot_checks or {}) if review else {}
     return {str(columns.index(c)): v for c, v in raw.items() if c in columns}
+
+
+# A bad item the supervisor approves is "Conditionally OK": it needs a reason of at least this many characters.
+MIN_REMARK_LEN = 10
+
+
+def lot_remarks(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, str]:
+    """The reasons for Conditionally OK decisions, keyed by item index (like spot / svd)."""
+    raw = (review.disposition_remarks or {}) if review else {}
+    disp = (review.dispositions or {}) if review else {}
+    return {str(columns.index(c)): t for c, t in raw.items() if c in columns and t and disp.get(c) == "Approved"}
 
 
 def lot_answers(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, Any]]:
@@ -369,7 +387,9 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
         "supChecks": li["sup_checks"],
         "dims": dims,
         "spot": lot_spots(columns, review),
+        "spotLimit": spot_limit(t),
         "svd": lot_answers(columns, review),
+        "dRemarks": lot_remarks(columns, review),
         "supComment": (review.comment or "") if review else "",
         "oos": review.oos_action if review else None,
         "sup": sup,

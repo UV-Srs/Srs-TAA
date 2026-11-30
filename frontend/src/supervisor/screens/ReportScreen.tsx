@@ -1,7 +1,7 @@
 import React from 'react';
 import { OOS_ACTIONS, type Lot, type Workspace } from '../data';
 import { protoTime, shortName } from '../logic/format';
-import { DEC, badIdx, checkValue, dimStatusSV, effAns, fmt, itemDecision, nSamples, paramsOf, spotsOf, st, stats, supChecksOf, supRejected, supSummary, templateOf } from '../logic/rules';
+import { DEC, badIdx, checkValue, dimStatusSV, effAns, fmt, itemDecision, nSamples, paramsOf, remarkOf, spotsOf, st, stats, supChecksOf, supRejected, supSummary, templateOf } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
 import { LotBar } from '../components/LotBar';
 
@@ -24,6 +24,8 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   L.parts.forEach((_p, i) => { const d = itemDecision(L, i); if (d) cnt[d]++; });
   // parts has one entry per item of the lot (1..qty), as in the prototype.
   const nIt = L.parts.length;
+  // Why each bad item was accepted as Conditionally OK.
+  const condItems = L.parts.map((_p, k) => k).filter((k) => itemDecision(L, k) === 'Approved');
   const foundBad = L.parts.filter((p, k) => p && p.r === 'OK' && supRejected(L, k)).length;
   const pages = Math.ceil(nIt / PER);
   const me = shortName(ws.me.name);
@@ -107,11 +109,11 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                   if (p && p.r === 'OK' && supRejected(L, i)) {
                     // Found bad by the supervisor: their decision on it.
                     const fd = L.svd?.[String(i)]?.d;
-                    return <td key={i} className={`c ${fd ? DEC[fd] : ''}`} title={`Found bad by the supervisor${fd ? `: ${fd}` : ''}`}>{fd === 'Approved' ? 'A' : fd === 'On hold' ? 'H' : fd === 'Rejected' ? 'R' : '—'}</td>;
+                    return <td key={i} className={`c ${fd ? DEC[fd] : ''}`} title={`Found bad by the supervisor${fd ? `: ${fd === 'Approved' ? 'Conditionally OK' : fd}` : ''}`}>{fd === 'Approved' ? 'A' : fd === 'On hold' ? 'H' : fd === 'Rejected' ? 'R' : '—'}</td>;
                   }
                   if (!p || p.r !== 'NG') return <td key={i} className="c"></td>;
                   const d = p.disp;
-                  return <td key={i} className={`c ${d ? DEC[d] : ''}`} title={d || ''}>{d === 'Approved' ? 'A' : d === 'On hold' ? 'H' : d === 'Rejected' ? 'R' : '—'}</td>;
+                  return <td key={i} className={`c ${d ? DEC[d] : ''}`} title={d === 'Approved' ? 'Conditionally OK' : d || ''}>{d === 'Approved' ? 'A' : d === 'On hold' ? 'H' : d === 'Rejected' ? 'R' : '—'}</td>;
                 })}
                 {padCells('td')}
                 <td className="rbar"></td>
@@ -248,7 +250,10 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <div><dt>Lot</dt><dd>{L.name}, {lotDate}</dd></div>
             <div><dt>Inspected by</dt><dd>{shortName(L.op?.by?.name)}</dd></div>
             <div><dt>Operator clearance</dt><dd>{L.clearance ? L.clearance.d : '—'}</dd></div>
-            <div><dt>Bad item decisions</dt><dd>{cnt.Approved} approved, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
+            <div><dt>Bad item decisions</dt><dd>{cnt.Approved} conditionally OK, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
+            {condItems.map((k) => (
+              <div key={`cond${k}`}><dt>Item {k + 1}, conditionally OK</dt><dd>{remarkOf(L, k) || '—'}</dd></div>
+            ))}
             {foundBad > 0 && <div><dt>Found bad by you</dt><dd>{foundBad} item{foundBad > 1 ? 's' : ''} the operator marked good</dd></div>}
             <div><dt>Reviewed by</dt><dd>{readOnly ? shortName(L.sup?.by?.name) : me}</dd></div>
           </dl>

@@ -13,7 +13,7 @@ export interface SupervisorDataService {
   /** Prototype ACT.svopen: lock a reviewable lot to me, or open a completed one read-only. */
   openLot(lotId: number): Promise<OpenLotResult>;
   /** Prototype ACT.svdec: decision for one bad item (column key). */
-  setDisposition(lotId: number, columnKey: string, disposition: Disposition | null): Promise<void>;
+  setDisposition(lotId: number, columnKey: string, disposition: Disposition | null, remark?: string): Promise<void>;
   /** Prototype keypad: one dimension reading; null clears it. */
   setReading(lotId: number, paramId: string, sampleKey: string, value: number | null): Promise<void>;
   /** A supervisor-assigned check for one sample: Good (OK) / Bad (NG); null clears it. */

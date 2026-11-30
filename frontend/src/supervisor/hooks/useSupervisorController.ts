@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onBatchCreated, onBatchUpdated, onCellUpdated } from '../../liveSync';
-import { SPOT_CHECKS, supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
+import { supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
 import { shortName } from '../logic/format';
 import {
   REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, lotTs, nItems, nSamples, paramsOf,
-  itemDecision, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
+  itemDecision, needsRemark, spotLimitOf, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
 /** Prototype svView, plus 'scan' (the supervisor Scan screen). */
@@ -316,9 +316,22 @@ export function useSupervisorController() {
     const next: Lot = p.r === 'NG'
       ? { ...L, parts: L.parts.map((q, i) => (i === k && q && q.r === 'NG' ? { ...q, disp: d } : q)) }
       : { ...L, svd: { ...(L.svd ?? {}), [key]: { ng: L.svd?.[key]?.ng ?? [], d } } };
-    patchLot(L.id, () => next);
+    // Only Conditionally OK (Approved) keeps a reason; any other decision (or clearing) drops it.
+    // A reason still waiting to be sent must not re-approve the item after the decision changed.
+    const pendingKey = `${L.id}:${k}`;
+    const pendingRemark = remarkTimers.current.get(pendingKey);
+    if (pendingRemark) { window.clearTimeout(pendingRemark.timer); remarkTimers.current.delete(pendingKey); }
+    const keepRemark = d === 'Approved';
+    const dRemarks = { ...(L.dRemarks ?? {}) };
+    if (!keepRemark) delete dRemarks[key];
+    patchLot(L.id, () => ({ ...next, dRemarks }));
     void enqueue(() => supervisorService.setDisposition(L.id, L.columns[k], d));
     if (!d) return;
+    if (d === 'Approved' && needsRemark({ ...next, dRemarks }, k)) {
+      // Stay on this item: the reason is written right below the buttons.
+      showToast(`Item ${k + 1} is Conditionally OK. Write why, then continue.`);
+      return;
+    }
     const res = `Item ${k + 1} ${d === 'On hold' ? 'kept on hold' : d.toLowerCase()}.`;
     const n = nextTodoAfter(next, k);
     if (n >= 0) {
@@ -349,7 +362,7 @@ export function useSupervisorController() {
     if (!p || p.r !== 'OK') return;
     if (L.spot?.[String(k)]) { writeSpot(L, k, null); return; }
     if (supRejected(L, k)) { showToast('An item you rejected can’t be a spot check.', 'bad'); return; }
-    if (spotsOf(L).length >= SPOT_CHECKS) { showToast(`Only ${SPOT_CHECKS} spot checks per lot. Remove one first.`, 'bad'); return; }
+    if (spotsOf(L).length >= spotLimitOf(L)) { showToast(`Only ${spotLimitOf(L)} spot checks per lot. Remove one first.`, 'bad'); return; }
     writeSpot(L, k, { r: 'OK', ng: [], dims: {} });
   };
 
@@ -409,7 +422,28 @@ export function useSupervisorController() {
     if (send) void enqueue(send);
   };
 
-  const flushAll = () => { flushReadings(); flushComment(); };
+  // The reason for a Conditionally OK item, saved a moment after typing stops (one timer per item).
+  const remarkTimers = useRef<Map<string, { timer: number; send: () => Promise<unknown> }>>(new Map());
+  const flushRemarks = () => {
+    remarkTimers.current.forEach(({ timer, send }) => { window.clearTimeout(timer); void enqueue(send); });
+    remarkTimers.current.clear();
+  };
+  const setRemark = (k: number, text: string) => {
+    const L = supLotNow();
+    if (!L) return;
+    const key = `${L.id}:${k}`;
+    patchLot(L.id, (l) => ({ ...l, dRemarks: { ...(l.dRemarks ?? {}), [String(k)]: text } }));
+    const prev = remarkTimers.current.get(key);
+    if (prev) window.clearTimeout(prev.timer);
+    const send = () => supervisorService.setDisposition(L.id, L.columns[k], 'Approved', text);
+    const timer = window.setTimeout(() => {
+      remarkTimers.current.delete(key);
+      void enqueue(send);
+    }, COMMENT_SEND_MS);
+    remarkTimers.current.set(key, { timer, send });
+  };
+
+  const flushAll = () => { flushReadings(); flushComment(); flushRemarks(); };
 
   /** Supervisor-entered dimensions of sample s (operator readings can't be typed here). */
   const ownParams = (w: Workspace, L: Lot, s: number) => paramsOf(w, L).map((p, pi) => ({ p, pi })).filter(({ p }) => p.editable && s < p.samples.length);
@@ -615,7 +649,7 @@ export function useSupervisorController() {
     svnav, svlots, svgo, svclearpre, svopen, openFromList, openFromSearch, scan,
     svitem, svstep, svFilt, svfilt, jumpgo, svans, svdecide, svspot3, svrand, toast, typeSpotReading,
     svsample, svdim, kpclose, key, bksp, advance, svcheck, typeReading,
-    setComment,
+    setComment, setRemark,
     svpreview, svback, oos, sign, download, downloading,
   };
 }

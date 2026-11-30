@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DimensionParam, Lot, Workspace } from '../data';
+import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
-  ITEM_FILTERS, SV_TAG, checkValue, dimValue, effAns, fmt, itemDecision, nItems, nSamples, paramsOf, sampleChecks,
+  ITEM_FILTERS, SV_TAG, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkOf, sampleChecks,
   sampleParams, spotDimValue, spotMissing, spotUsesSample, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
@@ -179,10 +179,30 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <b>Your decision</b> for this bad item. Changes to the checks above are saved automatically.
       </span>
       <div className="decrow">
-        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Approve</button>
+        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Conditionally OK</button>
         <button className={`btn big ${disp === 'On hold' ? 'warn' : ''}`} aria-pressed={disp === 'On hold'} onClick={() => c.svdecide('On hold')}>‖ On hold</button>
         <button className={`btn big ${disp === 'Rejected' ? 'danger' : ''}`} aria-pressed={disp === 'Rejected'} onClick={() => c.svdecide('Rejected')}>✕ Reject</button>
       </div>
+      {disp === 'Approved' && (
+        <div className="condwhy">
+          <label htmlFor="svcondwhy" className="fsec">Why is this item Conditionally OK?</label>
+          <textarea
+            id="svcondwhy"
+            value={remarkOf(L, i)}
+            onChange={(e) => c.setRemark(i, e.target.value)}
+            rows={3}
+            maxLength={1000}
+            placeholder="Write the reason for accepting this item (required, at least 10 characters)"
+            aria-invalid={needsRemark(L, i)}
+            aria-describedby="svcondwhy-hint"
+          />
+          <p id="svcondwhy-hint" className={`sub ${needsRemark(L, i) ? 'err' : ''}`}>
+            {needsRemark(L, i)
+              ? `Required: at least ${MIN_REMARK_LEN} characters. The lot can't be saved without it.`
+              : 'Saved automatically. It is printed on the lot report.'}
+          </p>
+        </div>
+      )}
     </div>
   );
   const goodNote = p && !needsDecision && (

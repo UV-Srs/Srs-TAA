@@ -31,8 +31,9 @@ export const apiSupervisorService: SupervisorDataService = {
     throw new Error(typeof detail === 'string' ? detail : detail.message || `Request failed (HTTP ${res.status})`);
   },
 
-  setDisposition(lotId, columnKey, disposition) {
-    return put(`/api/supervisor/lots/${lotId}/dispositions/${encodeURIComponent(columnKey)}`, { disposition });
+  setDisposition(lotId, columnKey, disposition, remark) {
+    return put(`/api/supervisor/lots/${lotId}/dispositions/${encodeURIComponent(columnKey)}`,
+      remark === undefined ? { disposition } : { disposition, remark });
   },
 
   setReading(lotId, paramId, sampleKey, value) {

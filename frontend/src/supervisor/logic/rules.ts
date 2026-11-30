@@ -1,4 +1,4 @@
-import { SPOT_CHECKS, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
+import { DEFAULT_SPOT_CHECKS, MIN_REMARK_LEN, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
 import { lotTsMs } from './format';
 
 /**
@@ -167,7 +167,7 @@ export const sampleTotal = (ws: Workspace, l: Lot, j: number): number =>
 /** Item still to do: a bad item without a decision, or a sample with readings the supervisor still has to enter. */
 export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   // A bad item (operator's, or found bad by the supervisor) with no decision yet
-  if (itemDecision(l, k) === null) return true;
+  if (itemDecision(l, k) === null || needsRemark(l, k)) return true;
   // A sample item whose supervisor readings / checks are not all in
   if (k < nSamples(ws, l) && !sampleOwnDone(ws, l, k)) return true;
   // A marked spot check still missing a dimension reading the supervisor can type
@@ -195,9 +195,13 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
 
-/** Spot checks needed: 3, or fewer when the lot has fewer good items (same rule as the server). */
+/** How many spot checks this lot's sheet asks for. */
+export const spotLimitOf = (l: Lot): number =>
+  Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
+
+/** Spot checks needed: the sheet's number, or fewer when the lot has fewer good items (same rule as the server). */
 export const spotsNeeded = (l: Lot): number =>
-  Math.min(SPOT_CHECKS, l.parts.filter((p) => p && p.r === 'OK').length);
+  Math.min(spotLimitOf(l), l.parts.filter((p) => p && p.r === 'OK').length);
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -222,6 +226,13 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
   return undefined;
 }
 
+/** Why the open bad item is Conditionally OK (empty when none was written). */
+export const remarkOf = (l: Lot, k: number): string => l.dRemarks?.[String(k)] ?? '';
+
+/** A Conditionally OK (Approved) bad item that still has no usable reason. */
+export const needsRemark = (l: Lot, k: number): boolean =>
+  itemDecision(l, k) === 'Approved' && remarkOf(l, k).trim().length < MIN_REMARK_LEN;
+
 /**
  * The supervisor's status of item k. Bad items (the operator's, or good items the supervisor found
  * bad) are decided: Approved / On hold / Rejected. Other good items can be spot checked.
@@ -229,7 +240,7 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
 export function svStatusItem(l: Lot, k: number): ItemStatus {
   const d = itemDecision(l, k);
   if (d !== undefined) {
-    if (!d) return 'todo';
+    if (!d || needsRemark(l, k)) return 'todo';
     return d === 'Rejected' ? 'rejected' : d === 'On hold' ? 'hold' : 'approved';
   }
   if (l.spot?.[String(k)]) return 'spot';
@@ -239,7 +250,7 @@ export function svStatusItem(l: Lot, k: number): ItemStatus {
 /** Prototype SV_TAG: [pill class, text] for the item list. */
 export const SV_TAG: Partial<Record<ItemStatus, [string, string]>> = {
   // A good spot check reads as Approved; the ★ next to the item already marks it as a spot check.
-  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Approved'],
+  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Conditionally OK'],
 };
 
 /** Prototype effAns: the checks answered No for item k (the supervisor's answers, else the operator's). */
@@ -329,7 +340,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     });
     sampleChecks(ws, l, s).forEach((c) => { if (checkValue(l, c, s) == null) ownMissing++; });
   }
-  const dec = b.filter((i) => !!itemDecision(l, i)).length;
+  const dec = b.filter((i) => !!itemDecision(l, i) && !needsRemark(l, i)).length;
   const spot = spotsDone(ws, l);
   const spotNeed = spotsNeeded(l);
   return {

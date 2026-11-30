@@ -159,3 +159,15 @@
 
 /* Report grid: a check the supervisor changed from the operator's answer */
 .sv-root .rt td.chg{outline:2px solid var(--warn);outline-offset:-2px}
+
+/* Conditionally OK: the reason box under the decision buttons */
+.svact2 .condwhy { margin-top: 12px; }
+.svact2 .condwhy .fsec { display: block; margin-bottom: 6px; }
+.svact2 .condwhy textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 76px;
+  padding: 10px 12px; font: inherit; color: inherit;
+  border: 1px solid var(--line, #cbd5e1); border-radius: 10px; background: var(--surface, #fff);
+}
+.svact2 .condwhy textarea[aria-invalid="true"] { border-color: var(--ng, #dc2626); }
+.svact2 .condwhy .sub { margin: 6px 0 0; }
+.svact2 .condwhy .sub.err { color: var(--ng, #dc2626); font-weight: 600; }

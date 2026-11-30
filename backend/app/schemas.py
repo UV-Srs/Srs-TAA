@@ -203,6 +203,8 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
+    # Samples the supervisor must spot check per lot (5, 10, ...). Editable per sheet by the admin.
+    spot_check_count: int = Field(default=5, ge=1, le=100)
     control_items: List[ControlItemCreate] = []
 
     @field_validator("sheet_id")
@@ -260,6 +262,7 @@ class SheetTemplateResponse(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
+    spot_check_count: int = 5
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
@@ -484,6 +487,7 @@ class QRResolveResponse(BaseModel):
 # --- Supervisor UI (ported LotSure prototype) ---
 class SupervisorDispositionRequest(BaseModel):
     disposition: Optional[str] = None  # 'Approved' | 'On hold' | 'Rejected' | None (clear)
+    remark: Optional[str] = None       # why a bad item is Conditionally OK (Approved); needed before Save
 
 class SupervisorReadingRequest(BaseModel):
     item_id: int

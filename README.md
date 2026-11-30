@@ -29,7 +29,7 @@ Srs-TAA/
 ├── backend/
 │   ├── .env.example          # Template for backend/.env (local runs)
 │   ├── requirements.txt      # runtime dependencies (requirements-dev.txt adds the test tools)
-│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0004 = later changes)
+│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0007 = later changes)
 │   ├── scripts/              # migrate.py, check_schema_drift.py
 │   ├── app/
 │   │   ├── main.py           # FastAPI app, WebSocket, health check, SPA serving
@@ -297,7 +297,7 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 - Run every `alembic` command from the project root (the folder containing `alembic.ini`).
 - Migration `0001` cannot be downgraded: the generated downgrade would drop every table, so it is blocked on purpose. Restoring the backup is the way back from the baseline.
 
-> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; the current head is `0004`.
+> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), and `0007` adds `supervisor_lot_reviews.disposition_remarks` (the reason for a Conditionally OK decision). The current head is `0007`.
 
 ### Fresh database (new, empty)
 
