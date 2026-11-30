@@ -4,6 +4,7 @@ import { onNotificationDispatched } from '../liveSync';
 import type { InAppNotification } from '../types';
 import { NOTIFICATION_KINDS } from '../lib/auditLabels';
 import { Bell, CheckCheck, ChevronLeft, ChevronRight, AlertTriangle, Info, ShieldAlert } from 'lucide-react';
+import { fmtRelativeIST } from '../lib/time';
 
 const PAGE_SIZE = 20;
 
@@ -12,15 +13,7 @@ interface NotificationsViewProps {
   onOpenLot: (lotNumber: string) => void;
 }
 
-const when = (iso?: string) => {
-  if (!iso) return '';
-  const d = new Date(iso + (iso.endsWith('Z') ? '' : 'Z'));
-  const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins} min ago`;
-  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
-  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-};
+const when = fmtRelativeIST;
 
 const SEVERITY: Record<string, { icon: React.ReactNode; cls: string }> = {
   critical: { icon: <ShieldAlert className="w-4 h-4" />, cls: 'bg-[var(--ng-bg)] text-[var(--ng)]' },

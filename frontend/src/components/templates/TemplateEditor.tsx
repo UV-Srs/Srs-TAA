@@ -100,13 +100,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
             onRequestDelete={onItemDelete}
           />
         ))}
-        <RulesTab
-          items={draft.items}
-          spotCount={draft.spot_check_count}
-          spotError={showErrors ? validation.basic.spot_check_count : undefined}
-          onSpotCountChange={(v) => onBasicChange('spot_check_count', v)}
-          onItemChange={onItemChange}
-        />
+        <RulesTab items={draft.items} onItemChange={onItemChange} />
       </div>
 
       {/* Bottom action bar: stays pinned to the bottom of the screen while the form is on screen,

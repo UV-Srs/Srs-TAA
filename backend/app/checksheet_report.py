@@ -15,8 +15,10 @@ import io
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import List, Optional
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 from backend.app.report_people import resolve_report_people
 
@@ -116,8 +118,12 @@ def _s(v) -> str:
     return "" if v is None else str(v)
 
 
-def _fmt_dt(dt, fmt="%d-%m-%Y %H:%M") -> str:
-    return dt.strftime(fmt) if isinstance(dt, datetime) else ""
+def _fmt_dt(dt, fmt="%d-%m-%Y %H:%M IST") -> str:
+    if not isinstance(dt, datetime):
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(IST).strftime(fmt)
 
 
 def initials(name: Optional[str]) -> str:

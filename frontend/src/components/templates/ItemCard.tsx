@@ -184,28 +184,6 @@ export const ItemCard: React.FC<ItemCardProps> = ({
           )}
 
           <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-            {kind !== 'text' && kind !== 'other' && (
-              <Field label={sampleLabel} htmlFor={id('samples')} error={errors.samples} hint={`Between ${SAMPLE_MIN} and ${SAMPLE_MAX}.`}>
-                <div className="inline-flex items-center gap-1">
-                  <button type="button" className="btn sm !min-h-[42px] !px-3" onClick={() => setSamples(samples - 1)} disabled={samples <= SAMPLE_MIN} aria-label="Fewer samples">
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <input
-                    id={id('samples')}
-                    type="number"
-                    min={SAMPLE_MIN}
-                    max={SAMPLE_MAX}
-                    value={samples}
-                    onChange={(e) => { const n = parseInt(e.target.value, 10); if (!Number.isNaN(n)) setSamples(n); }}
-                    className={`${inputCls(errors.samples)} mono !w-20 text-center`}
-                  />
-                  <button type="button" className="btn sm !min-h-[42px] !px-3" onClick={() => setSamples(samples + 1)} disabled={samples >= SAMPLE_MAX} aria-label="More samples">
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </Field>
-            )}
-
             {section === 'operator' && (
               <>
                 <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">

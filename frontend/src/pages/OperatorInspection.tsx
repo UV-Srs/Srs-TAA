@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { fmtDateIST } from '../lib/time';
 import { ArrowLeft, Check, X, Loader2, Lock } from 'lucide-react';
 import './operatorInspection.css';
 import { InspectionBatch, User, ControlItem, CellResponse, OfflineMutation } from '../types';
@@ -72,11 +73,7 @@ const newId = (): string =>
         return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
       });
 
-const formatDate = (iso?: string) => {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-};
+const formatDate = fmtDateIST;
 
 export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
   batchId, currentUser, onBack, onBatchUpdated, onSubmitted,

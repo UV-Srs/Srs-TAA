@@ -274,6 +274,8 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
   if (!d.part_name.trim()) basic.part_name = 'Enter a part name.';
   if (parseSpotCount(d.spot_check_count) === null) basic.spot_check_count = `Enter a whole number from 1 to ${SPOT_COUNT_MAX}.`;
 
+  if (d.items.length === 0) basic.control_items = 'Add at least one checklist item before saving.';
+
   const items: Record<string, FieldErrors> = {};
   let operatorCount = 0;
   let supervisorCount = 0;

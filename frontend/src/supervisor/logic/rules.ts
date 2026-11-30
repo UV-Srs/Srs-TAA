@@ -167,16 +167,6 @@ export const sampleTotal = (ws: Workspace, l: Lot, j: number): number =>
 export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   // A bad item (operator's, or found bad by the supervisor) with no decision yet
   if (itemDecision(l, k) === null || needsRemark(l, k)) return true;
-  // A sample item whose supervisor readings / checks are not all in
-  if (k < nSamples(ws, l) && !sampleOwnDone(ws, l, k)) return true;
-  // A marked spot check still missing a dimension reading the supervisor can type
-  if (l.spot?.[String(k)] && !supRejected(l, k)) {
-    return paramsOf(ws, l).some((p) => {
-      if (spotDimValue(l, p, k) != null) return false;
-      const sampleV = k < p.samples.length ? dimValue(l, p, k) : null;
-      return spotUsesSample(p, k) || sampleV == null;
-    });
-  }
   return false;
 };
 
@@ -194,13 +184,12 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
 
-/** How many spot checks this lot's sheet asks for. */
+/** How many spot checks the lot's sheet stored (kept for old data; no longer drives the review). */
 export const spotLimitOf = (l: Lot): number =>
   Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
 
-/** Spot checks needed: the sheet's number, or fewer when the lot has fewer good items (same rule as the server). */
-export const spotsNeeded = (l: Lot): number =>
-  Math.min(spotLimitOf(l), l.parts.filter((p) => p && p.r === 'OK').length);
+/** Spot checks are auto-picked by the system at submit time; none required manually. */
+export const spotsNeeded = (_l: Lot): number => 0;
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -379,7 +368,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length && ownMissing === 0 && spot >= spotNeed,
+    ready: dec === b.length,
   };
 }
 

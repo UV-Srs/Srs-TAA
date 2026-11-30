@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { fmtTimeIST, fmtDateTimeIST } from '../lib/time';
 import {
   InspectionBatch, User, ControlItem, CellResponse, OfflineMutation
 } from '../types';
@@ -527,7 +528,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
             </p>
             {batch.hold_due_at && (
               <span className="text-[10px] opacity-80 block mt-0.5 font-mono">
-                Review deadline: {new Date(batch.hold_due_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                Review deadline: {fmtTimeIST(batch.hold_due_at)}
               </span>
             )}
           </div>
@@ -999,7 +1000,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                       </span>
                     </td>
                     <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
-                      {dec.decided_at ? new Date(dec.decided_at).toLocaleString() : '-'}
+                      {dec.decided_at ? fmtDateTimeIST(dec.decided_at) : '-'}
                     </td>
                     <td className="py-2 px-3 text-slate-600">
                       {dec.remarks || '-'}

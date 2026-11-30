@@ -67,8 +67,8 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     );
   }) : <li className="sub" style={{ padding: '16px 8px' }}>No items with this status.</li>;
 
-  const tot = pr.bad + NS + NSP;
-  const dn = pr.dec + Math.min(pr.samp, NS) + Math.min(pr.spot, NSP);
+  const tot = N;
+  const dn = Math.min(pr.samp, NS);
   const side = (
     <aside className="side opside">
       <div className="sub">Review progress</div>
@@ -76,7 +76,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
       <div className="progress"><i style={{ width: `${tot ? (dn / tot) * 100 : 100}%` }}></i></div>
       <div className="counts">
         <span className={`pill ${pr.dec === pr.bad ? 'ok' : 'ng'}`}>{pr.dec}/{pr.bad} decided</span>
-        <span className={`pill ${pr.spot >= NSP ? 'ok' : 'neutral'}`} title="Spot checks with every dimension measured">{Math.min(pr.spot, NSP)}/{NSP} spot</span>
         {NS > 0 && <span className={`pill ${pr.samp >= NS ? 'ok' : 'neutral'}`}>{Math.min(pr.samp, NS)}/{NS} measured</span>}
       </div>
       <div className="jump">
@@ -121,22 +120,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <h2>Item {i + 1} <span className="of">of {N}</span></h2>
         <p className={`sub ${ist === 'todo' || ist === 'rejected' ? 'ngt' : ''}`}>{decTxt[ist]}</p>
       </div>
-      {p && p.r === 'OK' && (
-        <div className="spotwrap">
-          <button
-            className={`spotbtn ${spot ? 'on' : ''}`}
-            onClick={c.svspot3}
-            aria-pressed={!!spot}
-            disabled={rejGood && !spot}
-            title={rejGood ? 'An item you rejected can’t be a spot check' : undefined}
-          >
-            {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
-          </button>
-          <span className="sub spotnote">
-            {rejGood ? 'Rejected items can’t be spot checks' : <><span className="spotstar">★</span> spot check needs every dimension</>}
-          </span>
-        </div>
-      )}
     </div>
   );
 
@@ -321,7 +304,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const toMeasure = NS - pr.samp;
   const toSpot = NSP - pr.spot;
   if (toDecide > 0) todo.push(`${toDecide} bad item${toDecide > 1 ? 's' : ''} to decide`);
-  if (toMeasure > 0) todo.push(`${toMeasure} item${toMeasure > 1 ? 's' : ''} to measure`);
   if (toSpot > 0) {
     const open = pr.spotMarked - pr.spot;
     todo.push(open > 0

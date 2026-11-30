@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { onBatchCreated, onBatchUpdated, onCellUpdated } from '../../liveSync';
 import { supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
 import { shortName } from '../logic/format';
 import {
   REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, lotTs, nItems, nSamples, paramsOf,
-  itemDecision, needsRemark, prunedRemarks, spotLimitOf, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
+  itemDecision, needsRemark, prunedRemarks, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
 /** Prototype svView, plus 'scan' (the supervisor Scan screen). */
@@ -357,8 +357,7 @@ export function useSupervisorController() {
     const p = L.parts[k];
     if (!p || p.r !== 'OK') return;
     if (L.spot?.[String(k)]) { writeSpot(L, k, null); return; }
-    if (supRejected(L, k)) { showToast('An item you rejected can’t be a spot check.', 'bad'); return; }
-    if (spotsOf(L).length >= spotLimitOf(L)) { showToast(`Only ${spotLimitOf(L)} spot checks per lot. Remove one first.`, 'bad'); return; }
+    if (supRejected(L, k)) { showToast("An item you rejected cannot be a spot check.", 'bad'); return; }
     writeSpot(L, k, { r: 'OK', ng: [], dims: {} });
   };
 

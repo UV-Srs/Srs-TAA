@@ -7,6 +7,7 @@ import {
   ScanLine, CheckCircle2, AlertCircle, LogOut, Clock,
   ChevronRight, Layers, Loader2
 } from 'lucide-react';
+import { nowTimeIST } from '../lib/time';
 
 interface MobileScannerPageProps {
   currentUser: User;
@@ -57,7 +58,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
         message: res.read_only
           ? 'Already submitted — opened read-only on desktop'
           : 'Opened on desktop ✓',
-        time: new Date().toLocaleTimeString(),
+        time: nowTimeIST(),
       };
     } else {
       entry = {
@@ -66,7 +67,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
         batchId: null,
         status: 'ok',
         message: `Template ${res.sheet_id} — no active batch`,
-        time: new Date().toLocaleTimeString(),
+        time: nowTimeIST(),
       };
     }
 
@@ -201,7 +202,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
                 message: currentUser.role === 'admin'
                   ? 'Not registered — laptop will prompt to create a new sheet'
                   : 'Not registered. Scan the TAA QR code or lot barcode from the printed inspection label.',
-                time: new Date().toLocaleTimeString(),
+                time: nowTimeIST(),
               };
               setLastResult(entry);
               setHistory(prev => [entry, ...prev.slice(0, 9)]);

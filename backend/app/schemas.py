@@ -203,9 +203,9 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    # Samples the supervisor must spot check per lot (5, 10, ...). Editable per sheet by the admin.
+    # Kept only so saved templates round-trip; spot checks are now picked by the system at Save.
     spot_check_count: int = Field(default=5, ge=1, le=100)
-    control_items: List[ControlItemCreate] = []
+    control_items: List[ControlItemCreate] = Field(default=[], min_length=1)
 
     @field_validator("sheet_id")
     @classmethod
