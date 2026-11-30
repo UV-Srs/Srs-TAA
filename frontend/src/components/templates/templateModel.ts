@@ -257,6 +257,8 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
   }
   if (!d.document_title.trim()) basic.document_title = 'Enter a template name.';
 
+  if (d.items.length === 0) basic.control_items = 'Add at least one checklist item before saving.';
+
   const items: Record<string, FieldErrors> = {};
   let operatorCount = 0;
   let supervisorCount = 0;

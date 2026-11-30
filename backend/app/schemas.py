@@ -203,7 +203,7 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    control_items: List[ControlItemCreate] = []
+    control_items: List[ControlItemCreate] = Field(default=[], min_length=1)
 
     @field_validator("sheet_id")
     @classmethod

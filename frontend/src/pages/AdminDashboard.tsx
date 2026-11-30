@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { fmtDateIST } from '../lib/time';
 import {
   fetchProgressDashboard, createBatch, fetchSheets, getExportUrl,
   downloadBatchReport, handleReportDownloadClick
@@ -139,8 +140,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
       else if (['OPERATOR_APPROVED', 'SUPERVISOR_IN_PROGRESS'].includes(b.status)) category = 'supervisor';
       else if (['OPERATOR_IN_PROGRESS', 'op_progress'].includes(b.status)) category = 'operator';
 
-      const dateObj = b.updated_at ? new Date(b.updated_at) : (b.created_at ? new Date(b.created_at) : new Date());
-      const shortDate = dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const shortDate = fmtDateIST(b.updated_at || b.created_at);
 
       return {
         batch_id: b.batch_id,

@@ -170,14 +170,6 @@ export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   if (itemDecision(l, k) === null) return true;
   // A sample item whose supervisor readings / checks are not all in
   if (k < nSamples(ws, l) && !sampleOwnDone(ws, l, k)) return true;
-  // A marked spot check still missing a dimension reading the supervisor can type
-  if (l.spot?.[String(k)] && !supRejected(l, k)) {
-    return paramsOf(ws, l).some((p) => {
-      if (spotDimValue(l, p, k) != null) return false;
-      const sampleV = k < p.samples.length ? dimValue(l, p, k) : null;
-      return spotUsesSample(p, k) || sampleV == null;
-    });
-  }
   return false;
 };
 
@@ -195,9 +187,8 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
 
-/** Spot checks needed: 3, or fewer when the lot has fewer good items (same rule as the server). */
-export const spotsNeeded = (l: Lot): number =>
-  Math.min(SPOT_CHECKS, l.parts.filter((p) => p && p.r === 'OK').length);
+/** Spot checks are auto-picked by the system at submit time; none required manually. */
+export const spotsNeeded = (_l: Lot): number => 0;
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -338,7 +329,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length && ownMissing === 0 && spot >= spotNeed,
+    ready: dec === b.length && ownMissing === 0,
   };
 }
 

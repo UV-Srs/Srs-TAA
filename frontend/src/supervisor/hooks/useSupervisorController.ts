@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { onBatchCreated, onBatchUpdated, onCellUpdated } from '../../liveSync';
 import { SPOT_CHECKS, supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
 import { shortName } from '../logic/format';
@@ -348,8 +348,7 @@ export function useSupervisorController() {
     const p = L.parts[k];
     if (!p || p.r !== 'OK') return;
     if (L.spot?.[String(k)]) { writeSpot(L, k, null); return; }
-    if (supRejected(L, k)) { showToast('An item you rejected can’t be a spot check.', 'bad'); return; }
-    if (spotsOf(L).length >= SPOT_CHECKS) { showToast(`Only ${SPOT_CHECKS} spot checks per lot. Remove one first.`, 'bad'); return; }
+    if (supRejected(L, k)) { showToast("An item you rejected cannot be a spot check.", 'bad'); return; }
     writeSpot(L, k, { r: 'OK', ng: [], dims: {} });
   };
 

@@ -1,5 +1,12 @@
 import io
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+def _ist(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(IST)
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
@@ -49,7 +56,7 @@ def generate_excel_report(batch, template, cell_responses, decisions, attachment
     ws["A2"].alignment = align_center
 
     # 2. Metadata Block
-    insp_date = batch.created_at.strftime("%d-%b-%Y") if batch.created_at else datetime.now().strftime("%d-%b-%Y")
+    insp_date = _ist(batch.created_at).strftime("%d-%b-%Y") if batch.created_at else datetime.now(IST).strftime("%d-%b-%Y")
     
     meta_rows = [
         [("SHEET ID", template.sheet_id), ("PART NO.", template.part_no or "N/A"), ("PART NAME", template.part_name or "N/A"), ("CATEGORY", template.part_category or "MAIN PART")],
@@ -225,19 +232,23 @@ def generate_excel_report(batch, template, cell_responses, decisions, attachment
     ws.cell(row=cur_row, column=11).border = border_thick
 
     cur_row += 1
+    op_time = _ist(batch.operator_submitted_at).strftime("%d-%m-%Y %H:%M IST") if batch.operator_submitted_at else ""
+    sup_time = _ist(batch.supervisor_submitted_at).strftime("%d-%m-%Y %H:%M IST") if batch.supervisor_submitted_at else ""
+    app_time = _ist(batch.supervisor_submitted_at).strftime("%d-%m-%Y %H:%M IST") if (batch.supervisor_submitted_at and batch.approved_by) else ""
+
     ws.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=5)
-    ws.cell(row=cur_row, column=1, value=f"{prep_by}").font = font_regular
-    ws.cell(row=cur_row, column=1).alignment = align_center
+    ws.cell(row=cur_row, column=1, value=f"{prep_by}\n{op_time}").font = font_regular
+    ws.cell(row=cur_row, column=1).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     ws.cell(row=cur_row, column=1).border = border_cell
 
     ws.merge_cells(start_row=cur_row, start_column=6, end_row=cur_row, end_column=10)
-    ws.cell(row=cur_row, column=6, value=f"{chk_by}").font = font_regular
-    ws.cell(row=cur_row, column=6).alignment = align_center
+    ws.cell(row=cur_row, column=6, value=f"{chk_by}\n{sup_time}").font = font_regular
+    ws.cell(row=cur_row, column=6).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     ws.cell(row=cur_row, column=6).border = border_cell
 
     ws.merge_cells(start_row=cur_row, start_column=11, end_row=cur_row, end_column=15)
-    ws.cell(row=cur_row, column=11, value=f"{app_by}").font = font_regular
-    ws.cell(row=cur_row, column=11).alignment = align_center
+    ws.cell(row=cur_row, column=11, value=f"{app_by}\n{app_time}").font = font_regular
+    ws.cell(row=cur_row, column=11).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     ws.cell(row=cur_row, column=11).border = border_cell
 
     # Set column widths nicely
@@ -271,7 +282,7 @@ def generate_excel_report(batch, template, cell_responses, decisions, attachment
         ws2.cell(row=r_idx, column=4, value=str(d.rejected_item_ids or "")).border = border_cell
         ws2.cell(row=r_idx, column=5, value=d.remarks or "").border = border_cell
         ws2.cell(row=r_idx, column=6, value=batch.hold_reason or "").border = border_cell
-        ws2.cell(row=r_idx, column=7, value=d.decided_at.strftime("%Y-%m-%d %H:%M:%S") if d.decided_at else "").border = border_cell
+        ws2.cell(row=r_idx, column=7, value=_ist(d.decided_at).strftime("%d-%m-%Y %H:%M IST") if d.decided_at else "").border = border_cell
         r_idx += 1
 
     buffer = io.BytesIO()

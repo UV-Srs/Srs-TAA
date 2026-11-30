@@ -120,22 +120,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <h2>Item {i + 1} <span className="of">of {N}</span></h2>
         <p className={`sub ${ist === 'todo' || ist === 'rejected' ? 'ngt' : ''}`}>{decTxt[ist]}</p>
       </div>
-      {p && p.r === 'OK' && (
-        <div className="spotwrap">
-          <button
-            className={`spotbtn ${spot ? 'on' : ''}`}
-            onClick={c.svspot3}
-            aria-pressed={!!spot}
-            disabled={rejGood && !spot}
-            title={rejGood ? 'An item you rejected can’t be a spot check' : undefined}
-          >
-            {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
-          </button>
-          <span className="sub spotnote">
-            {rejGood ? 'Rejected items can’t be spot checks' : <><span className="spotstar">★</span> spot check needs every dimension</>}
-          </span>
-        </div>
-      )}
     </div>
   );
 

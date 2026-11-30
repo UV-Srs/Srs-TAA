@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 import re
+import random
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -642,29 +643,19 @@ def sign_supervisor_lot(
     missing += sum(1 for vals in li["sup_checks"].values() for v in vals if v is None)
     out_of_spec = [(it, v) for it in li["dims_items"] for v in li["dims"][str(it.item_id)]
                    if reading_status(it, v) == "bad"]
-    # Spot checks: good items only, never one the supervisor rejected (any check answered No).
-    spots = {c: v for c, v in (review.spot_checks or {}).items()
-             if c in columns and not (answers.get(c) or {}).get("ng")}
-    # Every dimension must be measured on a spot-checked item: its sample reading (items 1..n)
-    # or the supervisor's own spot reading.
-    spot_vals = []
-    for c, v in spots.items():
-        k = columns.index(c)
-        for it in li["dims_items"]:
-            vals = li["dims"][str(it.item_id)]
-            val = vals[k] if k < len(vals) and vals[k] is not None else ((v or {}).get("dims") or {}).get(str(it.item_id))
-            spot_vals.append((c, it, val))
-    spot_missing = sorted({columns.index(c) + 1 for c, _, val in spot_vals if val is None})
-    out_of_spec += [(it, val) for _, it, val in spot_vals if reading_status(it, val) == "bad"]
     if undecided:
         raise HTTPException(status_code=422, detail=f"{len(undecided)} bad item(s) still need a decision.")
-    if len(spots) < spots_needed(parts):
-        raise HTTPException(status_code=422, detail=f"{spots_needed(parts) - len(spots)} spot check(s) still to do.")
     if missing:
         raise HTTPException(status_code=422, detail=f"{missing} reading(s) or check(s) still to do.")
-    if spot_missing:
-        raise HTTPException(status_code=422, detail="Spot-checked item(s) " + ", ".join(map(str, spot_missing))
-                            + " need every dimension reading.")
+    # Auto-pick 3 spot checks from operator-OK items not rejected by the supervisor.
+    good_cols = [c for i, c in enumerate(columns)
+                 if parts[i] and parts[i].get("r") == "OK"
+                 and not (answers.get(c) or {}).get("ng")]
+    n_pick = min(SPOT_CHECKS, len(good_cols))
+    auto_spots = random.sample(good_cols, n_pick) if good_cols else []
+    review.spot_checks = {c: {"r": "OK", "ng": [], "dims": {}} for c in auto_spots}
+    out_of_spec = [(it, v) for it in li["dims_items"] for v in li["dims"][str(it.item_id)]
+                   if reading_status(it, v) == "bad"]
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")
 
