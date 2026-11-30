@@ -44,7 +44,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           />
         </Field>
 
-        <Field label="Part number" htmlFor="tpl-part-no" error={err('part_no')} hint="Each part number has one template. Typing or scanning a part number that already has one opens that template.">
+        <Field label="Part number" htmlFor="tpl-part-no" required error={err('part_no')} hint="Each part number has one template. Typing or scanning a part number that already has one opens that template.">
           <input
             id="tpl-part-no"
             value={draft.part_no}
@@ -55,13 +55,13 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           />
         </Field>
 
-        <Field label="Part name" htmlFor="tpl-part-name" error={err('part_name')}>
+        <Field label="Part name" htmlFor="tpl-part-name" required error={err('part_name')}>
           <input
             id="tpl-part-name"
             value={draft.part_name}
             onChange={(e) => onChange('part_name', e.target.value)}
             placeholder="e.g. Pipe, purge line (RH)"
-            className={inputCls()}
+            className={inputCls(err('part_name'))}
           />
         </Field>
 

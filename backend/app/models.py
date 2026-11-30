@@ -40,6 +40,8 @@ class SheetTemplate(Base):
     barcode_value = Column(String(255), unique=True, nullable=False, index=True)
     external_barcode = Column(String(255), nullable=True)
     is_default = Column(Boolean, nullable=False, default=False)
+    # How many good items the supervisor must spot check per lot (admin-editable per sheet, e.g. 5 or 10).
+    spot_check_count = Column(Integer, nullable=False, default=5, server_default="5")
     created_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -256,6 +258,8 @@ class SupervisorLotReview(Base):
     round = Column(Integer, nullable=False, default=1)
     # {sample column key: 'Approved' | 'On hold' | 'Rejected'} for the lot's bad items
     dispositions = Column(JSON, nullable=False, default=dict)
+    # Why the supervisor made an operator-bad item Conditionally OK (Approved): {sample column key: text}
+    check_remarks = Column(JSON, nullable=True)       # {column_key: {check_id: why the supervisor changed it}}
     locked_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     locked_at = Column(DateTime, nullable=True)
     # 'Re-measured, confirmed' | 'Lot put on hold' | 'Process adjusted'

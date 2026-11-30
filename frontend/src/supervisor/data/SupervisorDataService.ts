@@ -23,7 +23,7 @@ export interface SupervisorDataService {
   /** Prototype ACT.svspot / svspotf / svspotdel: spot check of one good item (column key); null removes it. */
   setSpot(lotId: number, columnKey: string, spot: SpotCheck | null): Promise<void>;
   /** The supervisor's Yes/No answers for one item, saved on every tap (ng = checks answered No). */
-  saveItem(lotId: number, columnKey: string, ng: string[]): Promise<ItemAnswer>;
+  saveItem(lotId: number, columnKey: string, ng: string[], remarks?: Record<string, string>): Promise<ItemAnswer>;
   /** A dimension reading the supervisor measured on a spot-checked item; null clears it. */
   setSpotReading(lotId: number, columnKey: string, paramId: string, value: number | null): Promise<void>;
   /** Prototype #svcomment: supervisor comments for the report. */

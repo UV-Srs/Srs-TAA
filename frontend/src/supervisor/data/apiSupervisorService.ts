@@ -51,10 +51,10 @@ export const apiSupervisorService: SupervisorDataService = {
     return put(`/api/supervisor/lots/${lotId}/spot/${encodeURIComponent(columnKey)}`, spot ?? { r: null, ng: [] });
   },
 
-  async saveItem(lotId, columnKey, ng) {
+  async saveItem(lotId, columnKey, ng, remarks) {
     const res = await apiRequest<ItemAnswer>(
       `/api/supervisor/lots/${lotId}/items/${encodeURIComponent(columnKey)}`,
-      { method: 'PUT', body: JSON.stringify({ ng }) },
+      { method: 'PUT', body: JSON.stringify(remarks === undefined ? { ng } : { ng, remarks }) },
     );
     return { ng: res.ng };
   },
