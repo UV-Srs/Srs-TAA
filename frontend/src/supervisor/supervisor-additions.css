@@ -160,14 +160,29 @@
 /* Report grid: a check the supervisor changed from the operator's answer */
 .sv-root .rt td.chg{outline:2px solid var(--warn);outline-offset:-2px}
 
-/* Conditionally OK: the reason box under the decision buttons */
-.svact2 .condwhy { margin-top: 12px; }
-.svact2 .condwhy .fsec { display: block; margin-bottom: 6px; }
-.svact2 .condwhy textarea {
-  width: 100%; box-sizing: border-box; resize: vertical; min-height: 76px;
-  padding: 10px 12px; font: inherit; color: inherit;
+/* A check the supervisor changed: its remark box, inside the card */
+/* Visual check cards stay in two columns; a card with a remark box takes the full row, so no neighbour is stretched */
+.sv-root .fcard.wide { grid-column: 1 / -1; }
+/* Report: the checks the supervisor changed, with their remarks */
+.sv-root .chgtbl { width: 100%; }
+.sv-root .chgtbl td.ds { white-space: normal; min-width: 220px; }
+.sv-root .chgtbl td.ng { color: var(--ng, #dc2626); font-weight: 700; }
+.sv-root .chgtbl td.ok { color: var(--ok, #15803d); font-weight: 700; }
+
+/* A saved remark folds into one short line inside its card */
+.sv-root .fcard .cardnote { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: 12px; min-width: 0; }
+.sv-root .fcard .cardnote b { flex: none; color: var(--text, #1f2937); }
+.sv-root .fcard .cardnote-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text, #1f2937); }
+.sv-root .fcard .linkbtn { flex: none; background: none; border: 0; padding: 0; font: inherit; font-weight: 600; text-decoration: underline; color: var(--accent, #2563eb); cursor: pointer; }
+.sv-root .fcard.yn { flex-wrap: wrap; }
+.sv-root .fcard.yn .fb { flex: 1 1 0; min-width: 0; }
+.sv-root .fcard .cardwhy { flex: 1 0 100%; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.sv-root .fcard .cardwhy label { font-size: 13px; font-weight: 600; color: var(--text, inherit); }
+.fcard .cardwhy textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 56px;
+  padding: 8px 10px; font: inherit; color: var(--text, #1f2937);
   border: 1px solid var(--line, #cbd5e1); border-radius: 10px; background: var(--surface, #fff);
 }
-.svact2 .condwhy textarea[aria-invalid="true"] { border-color: var(--ng, #dc2626); }
-.svact2 .condwhy .sub { margin: 6px 0 0; }
-.svact2 .condwhy .sub.err { color: var(--ng, #dc2626); font-weight: 600; }
+.fcard .cardwhy textarea[aria-invalid="true"] { border-color: var(--ng, #dc2626); }
+.fcard .cardwhy .err { color: var(--ng, #dc2626); font-weight: 600; font-size: 12px; }
+.svact2 .sub.err { color: var(--ng, #dc2626); font-weight: 600; margin: 10px 0 0; }

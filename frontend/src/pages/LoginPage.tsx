@@ -113,10 +113,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           </span>
           <div className="grid grid-cols-3 gap-2">
             {[
-              { label: 'Santosh',       username: 'santosh',      password: 'santosh@123' },
-              { label: 'Rohit Sharma',  username: 'rohit sharma', password: 'rohit@123'   },
-              { label: 'Yuvraj',        username: 'yuvraj',       password: 'uv@123'      },
-            ].map(({ label, username: u, password: p }) => (
+              { label: 'Santosh',       role: 'Operator',   username: 'santosh',      password: 'santosh@123' },
+              { label: 'Rohit Sharma',  role: 'Supervisor', username: 'rohit sharma', password: 'rohit@123'   },
+              { label: 'Yuvraj',        role: 'Admin',      username: 'yuvraj',       password: 'uv@123'      },
+            ].map(({ label, role, username: u, password: p }) => (
               <button
                 key={u}
                 type="button"
@@ -124,6 +124,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl text-left transition-all group cursor-pointer"
               >
                 <div className="text-[11px] font-bold text-slate-800 group-hover:text-black">{label}</div>
+                <div className="text-[10px] font-semibold text-slate-500">{role}</div>
                 <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">{u}</div>
               </button>
             ))}

@@ -270,6 +270,8 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
     else if (!/^[A-Za-z0-9._-]+$/.test(d.sheet_id.trim())) basic.sheet_id = 'Use letters, numbers, dots, dashes or underscores only.';
   }
   if (!d.document_title.trim()) basic.document_title = 'Enter a template name.';
+  if (!d.part_no.trim()) basic.part_no = 'Enter a part number.';
+  if (!d.part_name.trim()) basic.part_name = 'Enter a part name.';
   if (parseSpotCount(d.spot_check_count) === null) basic.spot_check_count = `Enter a whole number from 1 to ${SPOT_COUNT_MAX}.`;
 
   const items: Record<string, FieldErrors> = {};

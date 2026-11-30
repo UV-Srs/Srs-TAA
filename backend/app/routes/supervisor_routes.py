@@ -24,6 +24,7 @@ from backend.app import supervisor_locks
 from backend.app.supervisor_workspace import (
     COMPLETED, PROTO_STATUS, REVIEWABLE, build_workspace, get_review, is_dimension, is_visual,
     lot_items, reading_status, sample_columns, serialize_lot, serialize_template, short_name, spot_limit, spots_needed, MIN_REMARK_LEN,
+    remark_check_ids,
 )
 from backend.app.supervisor_report_pdf import generate_supervisor_report_pdf
 
@@ -336,6 +337,25 @@ def open_supervisor_lot(
     return {"view": "review", "batch_id": batch.batch_id}
 
 
+def _prune_check_remarks(review, column_key: str, part: dict, disposition, new_remarks=None) -> None:
+    """Keep a remark only for a check that needs one: one the supervisor changed from the operator's
+    answer, or (Conditionally OK) one still answered No. `new_remarks` ({check id: text}) is merged first."""
+    operator_ng = [str(n["id"]) for n in (part or {}).get("ng", [])]
+    answers = review.item_answers or {}
+    sup_ng = list((answers.get(column_key) or {}).get("ng") or []) if column_key in answers else operator_ng
+    needed = remark_check_ids(operator_ng, sup_ng, disposition)
+    all_remarks = dict(review.check_remarks or {})
+    cur = dict(all_remarks.get(column_key) or {})
+    for k, v in (new_remarks or {}).items():
+        cur[str(k)] = str(v or "")
+    cur = {k: v.strip()[:1000] for k, v in cur.items() if k in needed and (v or "").strip()}
+    if cur:
+        all_remarks[column_key] = cur
+    else:
+        all_remarks.pop(column_key, None)
+    review.check_remarks = all_remarks
+
+
 @router.put("/lots/{batch_id}/dispositions/{column_key}")
 def set_supervisor_disposition(
     batch_id: int,
@@ -357,23 +377,13 @@ def set_supervisor_disposition(
     if not part or (part["r"] != "NG" and not found_bad):
         raise HTTPException(status_code=422, detail="Only bad items need a decision.")
     disp = dict(review.dispositions or {})
-    remarks = dict(review.disposition_remarks or {})
     if payload.disposition is None:
         disp.pop(column_key, None)
-        remarks.pop(column_key, None)
     else:
         disp[column_key] = payload.disposition
-        if payload.disposition == "Approved":
-            # Conditionally OK: the reason is saved as it is typed; Save refuses an item without one.
-            text = (payload.remark if payload.remark is not None else remarks.get(column_key) or "").strip()[:1000]
-            if text:
-                remarks[column_key] = text
-            else:
-                remarks.pop(column_key, None)
-        else:
-            remarks.pop(column_key, None)
     review.dispositions = disp
-    review.disposition_remarks = remarks
+    # Conditionally OK (Approved) also needs a remark on every check still answered No.
+    _prune_check_remarks(review, column_key, part, payload.disposition)
     db.commit()
     notify_live("BATCH_UPDATED", {"batch_id": batch.batch_id, "status": batch.status, "round": batch.round})
     return {"status": "success", "dispositions": disp}
@@ -601,9 +611,7 @@ def save_supervisor_item_answers(
         disp = dict(review.dispositions or {})
         disp.pop(column_key, None)
         review.dispositions = disp
-        rem = dict(review.disposition_remarks or {})
-        rem.pop(column_key, None)
-        review.disposition_remarks = rem
+    _prune_check_remarks(review, column_key, part, (review.dispositions or {}).get(column_key), payload.remarks)
     removed_spot = False
     if part["r"] == "OK" and ng and column_key in (review.spot_checks or {}):
         spots = dict(review.spot_checks or {})
@@ -653,10 +661,15 @@ def sign_supervisor_lot(
     bad += [(c, {**p, "disp": dispositions.get(c), "ng": [{"id": x} for x in answers[c]["ng"]]})
             for c, p in zip(columns, parts) if p and p["r"] == "OK" and (answers.get(c) or {}).get("ng")]
     undecided = [c for c, p in bad if p.get("disp") not in DISPOSITIONS]
-    # Conditionally OK (Approved on a bad item) must say why.
-    cond_remarks = review.disposition_remarks or {}
-    no_reason = [c for c, p in bad if p.get("disp") == "Approved"
-                 and len((cond_remarks.get(c) or "").strip()) < MIN_REMARK_LEN]
+    # Every check the supervisor changed (and every No check of a Conditionally OK item) must say why.
+    check_remarks = review.check_remarks or {}
+    no_reason = 0
+    for c, p in bad:
+        op_ng = [str(n["id"]) for n in (parts[columns.index(c)] or {}).get("ng", [])]
+        sup_ng = list((answers.get(c) or {}).get("ng") or []) if c in answers else op_ng
+        for cid in remark_check_ids(op_ng, sup_ng, p.get("disp")):
+            if len(((check_remarks.get(c) or {}).get(cid) or "").strip()) < MIN_REMARK_LEN:
+                no_reason += 1
     missing = sum(1 for it in li["dims_items"] if it.assigned_role == "supervisor"
                   for v in li["dims"][str(it.item_id)] if v is None)
     missing += sum(1 for vals in li["sup_checks"].values() for v in vals if v is None)
@@ -680,7 +693,7 @@ def sign_supervisor_lot(
         raise HTTPException(status_code=422, detail=f"{len(undecided)} bad item(s) still need a decision.")
     if no_reason:
         raise HTTPException(status_code=422, detail=(
-            f"{len(no_reason)} item(s) marked Conditionally OK still need a reason "
+            f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
     need = spots_needed(parts, spot_limit(batch.template))
     if len(spots) < need:
@@ -733,9 +746,10 @@ def sign_supervisor_lot(
         ) if any(v == "NG" for vals in li["sup_checks"].values() for v in vals) else "",
         f"Rejected items: {', '.join(rejected)}" if rejected else "",
         f"Held items: {', '.join(held)}" if held else "",
-        "Conditionally OK: " + "; ".join(
-            f"{c} ({cond_remarks[c].strip()})" for c, p in bad if p.get("disp") == "Approved" and cond_remarks.get(c)
-        ) if any(p.get("disp") == "Approved" for _, p in bad) else "",
+        "Remarks: " + "; ".join(
+            f"{c} / {names.get(cid, cid)} ({t.strip()})"
+            for c, d in check_remarks.items() if c in columns for cid, t in d.items() if (t or "").strip()
+        ) if any(check_remarks.get(c) for c in columns) else "",
         "Spot checks: " + ", ".join(f"{c} {v.get('r')}" for c, v in spots.items()) if spots else "",
         f"Comment: {review.comment}" if review.comment else "",
     ] if x]
@@ -765,7 +779,8 @@ def sign_supervisor_lot(
         db=db, user_id=current_user.user_id, role=current_user.role, action_type="SUPERVISOR_SAVED_REVIEW",
         sheet_id=batch.sheet_id, batch_id=batch.batch_id,
         details={"status": batch.status, "held": held, "rejected": rejected, "oos_action": review.oos_action,
-                 "conditionally_ok": {c: (cond_remarks.get(c) or "").strip() for c, p in bad if p.get("disp") == "Approved"}},
+                 "conditionally_ok": [c for c, p in bad if p.get("disp") == "Approved"],
+                 "check_remarks": {c: v for c, v in check_remarks.items() if c in columns and v}},
     )
     notify_live("BATCH_UPDATED", {"batch_id": batch.batch_id, "status": batch.status, "round": batch.round})
     return {"status": PROTO_STATUS[batch.status], "backendStatus": batch.status}

@@ -487,7 +487,6 @@ class QRResolveResponse(BaseModel):
 # --- Supervisor UI (ported LotSure prototype) ---
 class SupervisorDispositionRequest(BaseModel):
     disposition: Optional[str] = None  # 'Approved' | 'On hold' | 'Rejected' | None (clear)
-    remark: Optional[str] = None       # why a bad item is Conditionally OK (Approved); needed before Save
 
 class SupervisorReadingRequest(BaseModel):
     item_id: int
@@ -512,6 +511,7 @@ class SupervisorSpotReadingRequest(BaseModel):
 
 class SupervisorItemRequest(BaseModel):
     ng: List[str] = []              # check ids the supervisor answered No (empty = all Yes)
+    remarks: Optional[Dict[str, str]] = None   # {check id: why it was changed}; None keeps the saved ones
 
 class SupervisorCommentRequest(BaseModel):
     comment: Optional[str] = None

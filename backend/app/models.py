@@ -259,7 +259,7 @@ class SupervisorLotReview(Base):
     # {sample column key: 'Approved' | 'On hold' | 'Rejected'} for the lot's bad items
     dispositions = Column(JSON, nullable=False, default=dict)
     # Why the supervisor made an operator-bad item Conditionally OK (Approved): {sample column key: text}
-    disposition_remarks = Column(JSON, nullable=True)
+    check_remarks = Column(JSON, nullable=True)       # {column_key: {check_id: why the supervisor changed it}}
     locked_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     locked_at = Column(DateTime, nullable=True)
     # 'Re-measured, confirmed' | 'Lot put on hold' | 'Process adjusted'

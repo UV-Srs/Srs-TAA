@@ -129,8 +129,8 @@ export interface Lot {
   spotLimit: number;
   /** Supervisor's answers that differ from the operator's, keyed by item index (0-based, as a string). */
   svd: Record<string, ItemAnswer>;
-  /** Why a bad item is Conditionally OK (decision Approved), keyed by item index (0-based, as a string). */
-  dRemarks: Record<string, string>;
+  /** Why the supervisor changed a check: item index (0-based, as a string) then check id. */
+  cRemarks: Record<string, Record<string, string>>;
   /** Supervisor comments printed on the report. */
   supComment: string;
   oos: string | null;

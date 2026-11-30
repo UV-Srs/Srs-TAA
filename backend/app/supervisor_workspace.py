@@ -63,15 +63,21 @@ def lot_spots(columns: List[str], review: Optional["SupervisorLotReview"]) -> Di
     return {str(columns.index(c)): v for c, v in raw.items() if c in columns}
 
 
-# A bad item the supervisor approves is "Conditionally OK": it needs a reason of at least this many characters.
+# A check the supervisor changed needs a reason of at least this many characters.
 MIN_REMARK_LEN = 10
 
 
-def lot_remarks(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, str]:
-    """The reasons for Conditionally OK decisions, keyed by item index (like spot / svd)."""
-    raw = (review.disposition_remarks or {}) if review else {}
-    disp = (review.dispositions or {}) if review else {}
-    return {str(columns.index(c)): t for c, t in raw.items() if c in columns and t and disp.get(c) == "Approved"}
+def remark_check_ids(operator_ng: List[str], supervisor_ng: List[str], disposition: Optional[str]) -> set:
+    """The checks of one item that need a remark: every check whose answer the supervisor changed from
+    the operator's (either way). `disposition` is kept for callers; it does not change the rule."""
+    return set(operator_ng) ^ set(supervisor_ng)
+
+
+def lot_check_remarks(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, str]]:
+    """The supervisor's remarks per check, keyed by item index then check id (like spot / svd)."""
+    raw = (review.check_remarks or {}) if review else {}
+    return {str(columns.index(c)): {k: t for k, t in (v or {}).items() if t}
+            for c, v in raw.items() if c in columns and v}
 
 
 def lot_answers(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, Any]]:
@@ -132,16 +138,14 @@ def short_name(full_name: Optional[str]) -> str:
 
 
 def reading_status_values(lo: Optional[float], hi: Optional[float], v: Optional[float]) -> str:
-    """Prototype st(p, v): '' | 'bad' | 'warn' (within 10% of the range from a limit) | 'good'."""
+    """'' (no reading) | 'bad' (below min or above max) | 'good' (within min..max, limits included)."""
     if v is None:
         return ""
     if lo is None or hi is None:
         return "good"
-    b, e = (hi - lo) * 0.1, 1e-9
+    e = 1e-9
     if v < lo - e or v > hi + e:
         return "bad"
-    if v < lo + b - e or v > hi - b + e:
-        return "warn"
     return "good"
 
 
@@ -389,7 +393,7 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
         "spot": lot_spots(columns, review),
         "spotLimit": spot_limit(t),
         "svd": lot_answers(columns, review),
-        "dRemarks": lot_remarks(columns, review),
+        "cRemarks": lot_check_remarks(columns, review),
         "supComment": (review.comment or "") if review else "",
         "oos": review.oos_action if review else None,
         "sup": sup,

@@ -14,6 +14,7 @@ from backend.app.auth import get_current_user
 from backend.app.qr_engine import generate_qr_base64, generate_barcode_base64
 from backend.app.live_sync import notify_live, notify_user
 from backend.app.config import UPLOAD_DIR
+from backend.app.supervisor_workspace import is_operator_item, is_visual, piece_count
 
 router = APIRouter(prefix="/api/qr", tags=["QR & Barcode Engine"])
 
@@ -256,10 +257,14 @@ def start_inspection_from_template(
     if batch:
         return {"batch_id": batch.batch_id}
 
-    lot_number = f"PART-{template.part_no or template.sheet_id}"
+    # The lot is named by the part number exactly as it was typed (no prefix).
+    lot_number = template.part_no or template.sheet_id
+    # Items in the lot = the pieces the template's operator checks cover, so the lists show a count.
+    operator_checks = [i for i in template.control_items if is_visual(i) and is_operator_item(i)]
     batch = InspectionBatch(
         sheet_id=template.sheet_id,
         lot_number=lot_number,
+        lot_quantity=piece_count(operator_checks, None) or None,
         product_name=template.part_name or template.document_title,
         status="CREATED_PENDING_OPERATOR",
         round=1,

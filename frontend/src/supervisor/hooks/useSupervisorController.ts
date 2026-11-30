@@ -4,7 +4,7 @@ import { supervisorService, type CheckResult, type Disposition, type Lot, type S
 import { shortName } from '../logic/format';
 import {
   REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, lotTs, nItems, nSamples, paramsOf,
-  itemDecision, needsRemark, spotLimitOf, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
+  itemDecision, needsRemark, prunedRemarks, spotLimitOf, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
 /** Prototype svView, plus 'scan' (the supervisor Scan screen). */
@@ -284,7 +284,9 @@ export function useSupervisorController() {
     const dropSpot = p.r === 'OK' && ng.length > 0 && !!L.spot?.[key];
     const spot = { ...(L.spot ?? {}) };
     if (dropSpot) delete spot[key];
-    patchLot(L.id, (l) => ({ ...l, svd, spot }));
+    // A card that is back to the operator's answer no longer carries a remark.
+    const after: Lot = { ...L, svd, spot };
+    patchLot(L.id, (l) => ({ ...l, svd, spot, cRemarks: prunedRemarks(after, k) }));
     void enqueue(() => supervisorService.saveItem(L.id, L.columns[k], ng));
     if (dropSpot) showToast(`Item ${k + 1} is now a bad item, so it is no longer a spot check. Decide it below.`, 'bad');
   };
@@ -316,20 +318,14 @@ export function useSupervisorController() {
     const next: Lot = p.r === 'NG'
       ? { ...L, parts: L.parts.map((q, i) => (i === k && q && q.r === 'NG' ? { ...q, disp: d } : q)) }
       : { ...L, svd: { ...(L.svd ?? {}), [key]: { ng: L.svd?.[key]?.ng ?? [], d } } };
-    // Only Conditionally OK (Approved) keeps a reason; any other decision (or clearing) drops it.
-    // A reason still waiting to be sent must not re-approve the item after the decision changed.
-    const pendingKey = `${L.id}:${k}`;
-    const pendingRemark = remarkTimers.current.get(pendingKey);
-    if (pendingRemark) { window.clearTimeout(pendingRemark.timer); remarkTimers.current.delete(pendingKey); }
-    const keepRemark = d === 'Approved';
-    const dRemarks = { ...(L.dRemarks ?? {}) };
-    if (!keepRemark) delete dRemarks[key];
-    patchLot(L.id, () => ({ ...next, dRemarks }));
+    // Conditionally OK also needs a remark on every check still answered No; other decisions drop those.
+    const cRemarks = prunedRemarks(next, k);
+    patchLot(L.id, () => ({ ...next, cRemarks }));
     void enqueue(() => supervisorService.setDisposition(L.id, L.columns[k], d));
     if (!d) return;
-    if (d === 'Approved' && needsRemark({ ...next, dRemarks }, k)) {
-      // Stay on this item: the reason is written right below the buttons.
-      showToast(`Item ${k + 1} is Conditionally OK. Write why, then continue.`);
+    if (needsRemark({ ...next, cRemarks }, k)) {
+      // Stay on this item: the remarks are written on the checks above.
+      showToast(`Item ${k + 1}: write a remark on each changed check, then continue.`);
       return;
     }
     const res = `Item ${k + 1} ${d === 'On hold' ? 'kept on hold' : d.toLowerCase()}.`;
@@ -422,20 +418,26 @@ export function useSupervisorController() {
     if (send) void enqueue(send);
   };
 
-  // The reason for a Conditionally OK item, saved a moment after typing stops (one timer per item).
+  // The remarks on an item's changed checks, saved a moment after typing stops (one timer per item).
   const remarkTimers = useRef<Map<string, { timer: number; send: () => Promise<unknown> }>>(new Map());
   const flushRemarks = () => {
     remarkTimers.current.forEach(({ timer, send }) => { window.clearTimeout(timer); void enqueue(send); });
     remarkTimers.current.clear();
   };
-  const setRemark = (k: number, text: string) => {
+  const setCheckRemark = (k: number, checkId: string, text: string) => {
     const L = supLotNow();
     if (!L) return;
     const key = `${L.id}:${k}`;
-    patchLot(L.id, (l) => ({ ...l, dRemarks: { ...(l.dRemarks ?? {}), [String(k)]: text } }));
+    patchLot(L.id, (l) => ({
+      ...l, cRemarks: { ...(l.cRemarks ?? {}), [String(k)]: { ...(l.cRemarks?.[String(k)] ?? {}), [checkId]: text } },
+    }));
     const prev = remarkTimers.current.get(key);
     if (prev) window.clearTimeout(prev.timer);
-    const send = () => supervisorService.setDisposition(L.id, L.columns[k], 'Approved', text);
+    // Sent with the item's current answers and remarks, read when the timer fires.
+    const send = () => {
+      const cur = lotOf(L.id);
+      return supervisorService.saveItem(L.id, L.columns[k], cur ? [...effAns(cur, k)] : [], cur?.cRemarks?.[String(k)] ?? {});
+    };
     const timer = window.setTimeout(() => {
       remarkTimers.current.delete(key);
       void enqueue(send);
@@ -649,7 +651,7 @@ export function useSupervisorController() {
     svnav, svlots, svgo, svclearpre, svopen, openFromList, openFromSearch, scan,
     svitem, svstep, svFilt, svfilt, jumpgo, svans, svdecide, svspot3, svrand, toast, typeSpotReading,
     svsample, svdim, kpclose, key, bksp, advance, svcheck, typeReading,
-    setComment, setRemark,
+    setComment, setCheckRemark,
     svpreview, svback, oos, sign, download, downloading,
   };
 }

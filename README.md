@@ -29,7 +29,7 @@ Srs-TAA/
 ├── backend/
 │   ├── .env.example          # Template for backend/.env (local runs)
 │   ├── requirements.txt      # runtime dependencies (requirements-dev.txt adds the test tools)
-│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0007 = later changes)
+│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0008 = later changes)
 │   ├── scripts/              # migrate.py, check_schema_drift.py
 │   ├── app/
 │   │   ├── main.py           # FastAPI app, WebSocket, health check, SPA serving
@@ -235,6 +235,9 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
 - Reference IFM template pre-loaded: `18351M62Q50-IFM` (*PIPE, PURGE LINE (RH)* for *YTA MC26 Fuel Line*).
 - Admin can create blank or custom sheets, configure row modes (`SERIAL_TICKBOX` vs `NUMERIC_SAMPLE`), set numeric min/max tolerances, and generate built-in QR codes (`TAA:SHEET:{id}`) and 1D Code128 barcodes.
 - Printable high-contrast label dialog for physical shop-floor placement (Admin Dashboard and Sheet Builder).
+- **Part number** and **Part name** are required when creating or editing a template.
+- **Supervisor spot checks per lot** is set per sheet in the Rules tab (whole number 1 to 100; new sheets default to 5, sheets that existed before migration `0006` keep 3).
+- A lot started by scanning a template is named with the plain part number (no prefix) and its item count comes from the template's operator checks.
 
 ### 4. TFT Device Scanning & Rescan Rules
 - Supports wired USB HID and wireless Bluetooth scanners (instant `< 500 ms` keyboard wedge routing).
@@ -259,6 +262,10 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
   - `Accept (Override Rejection)`: authorizes engineering concession.
   - `Continue Rejection`: permanently finalizes entire lot as `REJECTED`.
 - The review screen has Previous / Next item buttons.
+- The operator checksheet has a single **✓ All OK** button; each check can then be set to Not OK. Answers are labelled OK / Not OK (stored as `Pass` / `Fail`).
+- **Checks changed by the supervisor:** on the Visual check cards the supervisor can flip any operator answer, in either direction. Each changed card needs its own **remark** (10 to 1000 characters) before the lot can be saved; the box folds into a short note once saved, and flipping the card back to the operator's answer deletes the remark. Approving a bad item reads as **Conditionally OK** (stored decision value stays `Approved`).
+- The on-screen report, the PDF, the approval record and the audit log list every changed check with the operator's answer, the supervisor's answer, the item's decision and the remark (stored in `supervisor_lot_reviews.check_remarks`).
+- **Dimension readings** have two results only: green when within min and max (the limits themselves are in range) and red when below min or above max. There is no "near limit" state.
 - **Final bad count** (dashboard, PDF report and on-screen report use one rule): the operator's bad items, minus those the supervisor changed to Approved, plus items the supervisor found bad (minus any then Approved), plus older spot-check problems, never counted twice.
 - Operator entries are labelled **Not good items** in the approval records. The admin lot report shows child-part and parent-part dimension tables.
 - Admins always open on the Dashboard. On a phone, admins get the normal admin UI (scan from the Scan tab); the full-screen scanner is only for an operator who chooses "phone as scanner".
@@ -296,7 +303,7 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 - Run every `alembic` command from the project root (the folder containing `alembic.ini`).
 - Migration `0001` cannot be downgraded: the generated downgrade would drop every table, so it is blocked on purpose. Restoring the backup is the way back from the baseline.
 
-> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), and `0007` adds `supervisor_lot_reviews.disposition_remarks` (the reason for a Conditionally OK decision). The current head is `0007`.
+> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), `0007` adds `supervisor_lot_reviews.disposition_remarks`, and `0008` replaces it with `check_remarks` (the supervisor's remark per changed check). The current head is `0008`.
 
 ### Fresh database (new, empty)
 

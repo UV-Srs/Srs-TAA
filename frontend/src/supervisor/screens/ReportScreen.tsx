@@ -1,7 +1,7 @@
 import React from 'react';
 import { OOS_ACTIONS, type Lot, type Workspace } from '../data';
 import { protoTime, shortName } from '../logic/format';
-import { DEC, badIdx, checkValue, dimStatusSV, effAns, fmt, itemDecision, nSamples, paramsOf, remarkOf, spotsOf, st, stats, supChecksOf, supRejected, supSummary, templateOf } from '../logic/rules';
+import { DEC, badIdx, checkValue, dimStatusSV, effAns, fmt, itemDecision, nSamples, paramsOf, spotsOf, st, stats, supChecksOf, supRejected, supSummary, templateOf } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
 import { LotBar } from '../components/LotBar';
 
@@ -24,8 +24,21 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   L.parts.forEach((_p, i) => { const d = itemDecision(L, i); if (d) cnt[d]++; });
   // parts has one entry per item of the lot (1..qty), as in the prototype.
   const nIt = L.parts.length;
-  // Why each bad item was accepted as Conditionally OK.
-  const condItems = L.parts.map((_p, k) => k).filter((k) => itemDecision(L, k) === 'Approved');
+  // Every check the supervisor changed from the operator's answer, with the item's decision and the remark.
+  const changes = L.parts.flatMap((p, k) => {
+    if (!p) return [];
+    const sup = effAns(L, k);
+    const d = itemDecision(L, k);
+    return ITEMS.flatMap((x) => {
+      const opNo = p.r === 'NG' && p.ng.some((n) => n.id === x.id);
+      if (sup.has(x.id) === opNo) return [];
+      return [{
+        k, id: x.id, title: x.t, opNo,
+        decision: d ? (d === 'Approved' ? 'Conditionally OK' : d) : 'Not decided',
+        remark: L.cRemarks?.[String(k)]?.[x.id] ?? '',
+      }];
+    });
+  });
   const foundBad = L.parts.filter((p, k) => p && p.r === 'OK' && supRejected(L, k)).length;
   const pages = Math.ceil(nIt / PER);
   const me = shortName(ws.me.name);
@@ -251,13 +264,34 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <div><dt>Inspected by</dt><dd>{shortName(L.op?.by?.name)}</dd></div>
             <div><dt>Operator clearance</dt><dd>{L.clearance ? L.clearance.d : '—'}</dd></div>
             <div><dt>Bad item decisions</dt><dd>{cnt.Approved} conditionally OK, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
-            {condItems.map((k) => (
-              <div key={`cond${k}`}><dt>Item {k + 1}, conditionally OK</dt><dd>{remarkOf(L, k) || '—'}</dd></div>
-            ))}
             {foundBad > 0 && <div><dt>Found bad by you</dt><dd>{foundBad} item{foundBad > 1 ? 's' : ''} the operator marked good</dd></div>}
             <div><dt>Reviewed by</dt><dd>{readOnly ? shortName(L.sup?.by?.name) : me}</dd></div>
           </dl>
         </div>
+        {changes.length > 0 && (
+          <div className="card">
+            <h3>Checks changed by the supervisor ({changes.length})</h3>
+            <div className="rb-scroll">
+              <table className="rt chgtbl">
+                <thead>
+                  <tr><th>Item</th><th>Check</th><th>Operator</th><th>Supervisor</th><th>Item decision</th><th>Remark</th></tr>
+                </thead>
+                <tbody>
+                  {changes.map((r) => (
+                    <tr key={`${r.k}-${r.id}`}>
+                      <td className="c">{r.k + 1}</td>
+                      <td><b>{r.title}</b></td>
+                      <td className={`c ${r.opNo ? 'ng' : 'ok'}`}>{r.opNo ? 'Not OK' : 'OK'}</td>
+                      <td className={`c ${r.opNo ? 'ok' : 'ng'}`}>{r.opNo ? 'OK' : 'Not OK'}</td>
+                      <td className="c">{r.decision}</td>
+                      <td className="ds">{r.remark || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {dims}
         {ss.bad.length > 0 && (
           <div className={`card ${needOos ? 'warnblock2' : ''}`}>

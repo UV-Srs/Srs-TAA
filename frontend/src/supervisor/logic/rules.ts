@@ -53,13 +53,12 @@ export function itemById(ws: Workspace, id: string): CheckItem | undefined {
   return undefined;
 }
 
-/** Prototype st(p, v): bad outside min/max, warn within 10% of the range from a limit. */
+/** st(p, v): only two results, good (within min..max, limits included) or bad (below min or above max). */
 export function st(p: DimensionParam, v: number | null | undefined): '' | 'bad' | 'warn' | 'good' {
   if (v == null) return '';
   if (p.min == null || p.max == null) return 'good';
-  const b = (p.max - p.min) * 0.1, e = 1e-9;
+  const e = 1e-9;
   if (v < p.min - e || v > p.max + e) return 'bad';
-  if (v < p.min + b - e || v > p.max - b + e) return 'warn';
   return 'good';
 }
 
@@ -226,12 +225,43 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
   return undefined;
 }
 
-/** Why the open bad item is Conditionally OK (empty when none was written). */
-export const remarkOf = (l: Lot, k: number): string => l.dRemarks?.[String(k)] ?? '';
+/** The supervisor's remark on one check of item k (empty when none was written). */
+export const checkRemarkOf = (l: Lot, k: number, checkId: string): string => l.cRemarks?.[String(k)]?.[checkId] ?? '';
 
-/** A Conditionally OK (Approved) bad item that still has no usable reason. */
-export const needsRemark = (l: Lot, k: number): boolean =>
-  itemDecision(l, k) === 'Approved' && remarkOf(l, k).trim().length < MIN_REMARK_LEN;
+/**
+ * The checks of item k that need a remark: every check whose answer the supervisor changed from the
+ * operator's (either way). Same rule as the server.
+ */
+export const remarkCheckIds = (l: Lot, k: number): Set<string> => {
+  const p = l.parts[k];
+  if (!p) return new Set();
+  const op = new Set(p.r === 'NG' ? p.ng.map((n) => n.id) : []);
+  const sup = effAns(l, k);
+  const ids = new Set<string>();
+  op.forEach((id) => { if (!sup.has(id)) ids.add(id); });
+  sup.forEach((id) => { if (!op.has(id)) ids.add(id); });
+  return ids;
+};
+
+/** A check that needs a remark and has no usable one yet. */
+export const checkNeedsRemark = (l: Lot, k: number, checkId: string): boolean =>
+  remarkCheckIds(l, k).has(checkId) && checkRemarkOf(l, k, checkId).trim().length < MIN_REMARK_LEN;
+
+/** How many checks of item k still need a remark. */
+export const missingRemarks = (l: Lot, k: number): number =>
+  [...remarkCheckIds(l, k)].filter((id) => checkRemarkOf(l, k, id).trim().length < MIN_REMARK_LEN).length;
+
+/** The lot's remarks with item k's cleaned up: only checks that still need one keep theirs (same as the server). */
+export const prunedRemarks = (l: Lot, k: number): Record<string, Record<string, string>> => {
+  const all = { ...(l.cRemarks ?? {}) };
+  const need = remarkCheckIds(l, k);
+  const kept = Object.fromEntries(Object.entries(all[String(k)] ?? {}).filter(([id]) => need.has(id)));
+  if (Object.keys(kept).length) all[String(k)] = kept; else delete all[String(k)];
+  return all;
+};
+
+/** The item has a check the supervisor changed (or accepted) that still has no remark. */
+export const needsRemark = (l: Lot, k: number): boolean => missingRemarks(l, k) > 0;
 
 /**
  * The supervisor's status of item k. Bad items (the operator's, or good items the supervisor found
