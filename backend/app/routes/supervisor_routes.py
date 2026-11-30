@@ -638,15 +638,10 @@ def sign_supervisor_lot(
     bad += [(c, {**p, "disp": dispositions.get(c), "ng": [{"id": x} for x in answers[c]["ng"]]})
             for c, p in zip(columns, parts) if p and p["r"] == "OK" and (answers.get(c) or {}).get("ng")]
     undecided = [c for c, p in bad if p.get("disp") not in DISPOSITIONS]
-    missing = sum(1 for it in li["dims_items"] if it.assigned_role == "supervisor"
-                  for v in li["dims"][str(it.item_id)] if v is None)
-    missing += sum(1 for vals in li["sup_checks"].values() for v in vals if v is None)
     out_of_spec = [(it, v) for it in li["dims_items"] for v in li["dims"][str(it.item_id)]
                    if reading_status(it, v) == "bad"]
     if undecided:
         raise HTTPException(status_code=422, detail=f"{len(undecided)} bad item(s) still need a decision.")
-    if missing:
-        raise HTTPException(status_code=422, detail=f"{missing} reading(s) or check(s) still to do.")
     # Auto-pick 3 spot checks from operator-OK items not rejected by the supervisor.
     good_cols = [c for i, c in enumerate(columns)
                  if parts[i] and parts[i].get("r") == "OK"
