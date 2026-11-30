@@ -643,9 +643,17 @@ def sign_supervisor_lot(
     if undecided:
         raise HTTPException(status_code=422, detail=f"{len(undecided)} bad item(s) still need a decision.")
     # Auto-pick 3 spot checks from operator-OK items not rejected by the supervisor.
+    sup_dims = [li["dims"][str(it.item_id)] for it in li["dims_items"] if it.assigned_role == "supervisor"]
+    sup_chk = list(li["sup_checks"].values())
+
+    def _filled(k: int) -> bool:
+        return (any(k < len(v) and v[k] is not None for v in sup_dims)
+                or any(k < len(v) and v[k] is not None for v in sup_chk))
+
     good_cols = [c for i, c in enumerate(columns)
                  if parts[i] and parts[i].get("r") == "OK"
-                 and not (answers.get(c) or {}).get("ng")]
+                 and not (answers.get(c) or {}).get("ng")
+                 and _filled(i)]
     n_pick = min(SPOT_CHECKS, len(good_cols))
     auto_spots = random.sample(good_cols, n_pick) if good_cols else []
     review.spot_checks = {c: {"r": "OK", "ng": [], "dims": {}} for c in auto_spots}

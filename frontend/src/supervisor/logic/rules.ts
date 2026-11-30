@@ -125,9 +125,9 @@ export const finalBadCount = (l: Lot): number =>
     return n + (l.spot?.[String(k)]?.r === 'NG' ? 1 : 0);
   }, 0);
 
-/** Supervisor does visual checks only; dimensional readings are not required. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export const nSamples = (_ws: Workspace, _l: Lot): number => 0;
+/** Number of samples (prototype: 10): dimensions and supervisor checks share sample 1..n. */
+export const nSamples = (ws: Workspace, l: Lot): number =>
+  [...paramsOf(ws, l), ...supChecksOf(ws, l)].reduce((m, p) => Math.max(m, p.samples.length), 0);
 
 /** Number of items in the lot (prototype: L.qty). Items past parts.length are not checked. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -168,8 +168,6 @@ export const sampleTotal = (ws: Workspace, l: Lot, j: number): number =>
 export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   // A bad item (operator's, or found bad by the supervisor) with no decision yet
   if (itemDecision(l, k) === null) return true;
-  // A sample item whose supervisor readings / checks are not all in
-  if (k < nSamples(ws, l) && !sampleOwnDone(ws, l, k)) return true;
   return false;
 };
 
@@ -329,7 +327,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length && ownMissing === 0,
+    ready: dec === b.length,
   };
 }
 

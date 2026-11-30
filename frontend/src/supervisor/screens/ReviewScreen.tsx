@@ -267,7 +267,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const toMeasure = NS - pr.samp;
   const toSpot = NSP - pr.spot;
   if (toDecide > 0) todo.push(`${toDecide} bad item${toDecide > 1 ? 's' : ''} to decide`);
-  if (toMeasure > 0) todo.push(`${toMeasure} item${toMeasure > 1 ? 's' : ''} to measure`);
   if (toSpot > 0) {
     const open = pr.spotMarked - pr.spot;
     todo.push(open > 0
