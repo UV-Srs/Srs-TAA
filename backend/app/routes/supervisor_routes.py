@@ -656,9 +656,8 @@ def sign_supervisor_lot(
                  and _filled(i)]
     n_pick = min(SPOT_CHECKS, len(good_cols))
     auto_spots = random.sample(good_cols, n_pick) if good_cols else []
-    review.spot_checks = {c: {"r": "OK", "ng": [], "dims": {}} for c in auto_spots}
-    out_of_spec = [(it, v) for it in li["dims_items"] for v in li["dims"][str(it.item_id)]
-                   if reading_status(it, v) == "bad"]
+    spots = {c: {"r": "OK", "ng": [], "dims": {}} for c in auto_spots}
+    review.spot_checks = spots
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")
 

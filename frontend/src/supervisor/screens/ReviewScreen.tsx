@@ -66,8 +66,8 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     );
   }) : <li className="sub" style={{ padding: '16px 8px' }}>No items with this status.</li>;
 
-  const tot = pr.bad + NS + NSP;
-  const dn = pr.dec + Math.min(pr.samp, NS) + Math.min(pr.spot, NSP);
+  const tot = N;
+  const dn = Math.min(pr.samp, NS);
   const side = (
     <aside className="side opside">
       <div className="sub">Review progress</div>
@@ -75,7 +75,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
       <div className="progress"><i style={{ width: `${tot ? (dn / tot) * 100 : 100}%` }}></i></div>
       <div className="counts">
         <span className={`pill ${pr.dec === pr.bad ? 'ok' : 'ng'}`}>{pr.dec}/{pr.bad} decided</span>
-        <span className={`pill ${pr.spot >= NSP ? 'ok' : 'neutral'}`} title="Spot checks with every dimension measured">{Math.min(pr.spot, NSP)}/{NSP} spot</span>
         {NS > 0 && <span className={`pill ${pr.samp >= NS ? 'ok' : 'neutral'}`}>{Math.min(pr.samp, NS)}/{NS} measured</span>}
       </div>
       <div className="jump">
