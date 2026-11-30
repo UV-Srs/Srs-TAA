@@ -7,10 +7,9 @@ def seed_database(db: Session):
     """Ensure default user accounts exist. No demo sheets or batches are seeded."""
 
     defaults = [
-        {"username": "admin",      "full_name": "Admin",      "password": "admin123",  "role": "admin"},
-        {"username": "admin2",     "full_name": "Admin 2",    "password": "admin123",  "role": "admin"},
-        {"username": "supervisor", "full_name": "Supervisor", "password": "super123",  "role": "supervisor"},
-        {"username": "operator",   "full_name": "Operator",   "password": "oper123",   "role": "operator"},
+        {"username": "yuvraj",       "full_name": "Yuvraj Singh", "password": "uv@123",       "role": "admin"},
+        {"username": "rohit sharma", "full_name": "Rohit Sharma", "password": "rohit@123",    "role": "supervisor"},
+        {"username": "santosh",      "full_name": "Santosh",      "password": "santosh@123",  "role": "operator"},
     ]
 
     for d in defaults:

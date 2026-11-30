@@ -1,6 +1,6 @@
 # AI-Smart Scan – Inspection Management System (IFM Checksheet & Batch Quality Platform)
 **Version:** 2.0 (Development-Ready Blueprint)  
-**Authors / Stakeholders:** Shiva Datta, Yuvraj, Sheetal  
+**Authors / Stakeholders:** Yuvraj Singh, Rohit Kumar Sharma, Sheetal Kotha  
 **UI & Print Theme:** High-Contrast Monochrome White & Black (`#FFFFFF` pure white surfaces, `#000000` pitch black borders, typography, and controls)
 
 ---
@@ -56,18 +56,17 @@ Srs-TAA/
 
 ---
 
-## 2. Default Demo Accounts
+## 2. Default Accounts
 
 Seeded automatically on first start.
 
-| Role | Username | Password | Capabilities |
-|---|---|---|---|
-| **Admin (Primary)** | `admin` | `admin123` | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
-| **Admin (Backup)** | `admin2` | `admin123` | Backup Admin account with full configuration, user management, and report export permissions |
-| **Supervisor** | `supervisor` | `super123` | Read-only Operator review, batch approval, quarantine hold with validation reason, override vs continue rejection |
-| **Operator** | `operator` | `oper123` | TFT QR scanning, full-sheet completion (FR-025A), tolerance validation, photo evidence capture, approve/reject |
+| Role | Username | Password | Person | Capabilities |
+|---|---|---|---|---|
+| **Admin** | `yuvraj` | `uv@123` | Yuvraj Singh | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
+| **Supervisor** | `rohit sharma` | `rohit@123` | Rohit Kumar Sharma | Lot review, batch approval, quarantine hold, spot checks, supervisor PDF report |
+| **Operator** | `santosh` | `santosh@123` | Santosh | TFT QR scanning, full-sheet completion, tolerance validation, photo evidence capture, approve/reject |
 
-> Change these passwords before deploying anywhere other than a local machine.
+> Change these passwords before deploying to a shared or production environment.
 
 ---
 
