@@ -26,6 +26,8 @@ export interface DraftTemplate {
   vendor_name: string;
   customer_name: string;
   part_category: string;
+  /** How many items the supervisor spot checks per lot (kept as text while typing). */
+  spot_check_count: string;
   items: DraftItem[];
 }
 
@@ -168,10 +170,20 @@ export function moveWithinSection(items: DraftItem[], uid: string, dir: -1 | 1):
   return copy;
 }
 
+export const SPOT_COUNT_MAX = 100;
+
+/** The spot-check count as a whole number from 1 to SPOT_COUNT_MAX, or null when it isn't one. */
+export function parseSpotCount(v: string): number | null {
+  const t = String(v ?? '').trim();
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= SPOT_COUNT_MAX ? n : null;
+}
+
 export function blankTemplate(): DraftTemplate {
   return {
     sheet_id: '', document_title: '', part_no: '', part_name: '', model_name: '',
-    vendor_name: '', customer_name: '', part_category: 'MAIN PART', items: [],
+    vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: '5', items: [],
   };
 }
 
@@ -198,6 +210,7 @@ export function toDraft(s: SheetTemplate): DraftTemplate {
     vendor_name: s.vendor_name || '',
     customer_name: s.customer_name || '',
     part_category: s.part_category || 'MAIN PART',
+    spot_check_count: String(s.spot_check_count ?? 5),
     items,
   };
 }
@@ -213,6 +226,7 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
     vendor_name: d.vendor_name.trim(),
     customer_name: d.customer_name.trim(),
     part_category: d.part_category,
+    spot_check_count: parseSpotCount(d.spot_check_count) ?? 5,
     control_items: d.items.map((it, idx) => {
       const { _uid, ...rest } = it;
       return {
@@ -256,6 +270,9 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
     else if (!/^[A-Za-z0-9._-]+$/.test(d.sheet_id.trim())) basic.sheet_id = 'Use letters, numbers, dots, dashes or underscores only.';
   }
   if (!d.document_title.trim()) basic.document_title = 'Enter a template name.';
+  if (!d.part_no.trim()) basic.part_no = 'Enter a part number.';
+  if (!d.part_name.trim()) basic.part_name = 'Enter a part name.';
+  if (parseSpotCount(d.spot_check_count) === null) basic.spot_check_count = `Enter a whole number from 1 to ${SPOT_COUNT_MAX}.`;
 
   const items: Record<string, FieldErrors> = {};
   let operatorCount = 0;
@@ -304,7 +321,7 @@ const ITEM_FIELD_TO_UI: Record<string, string> = {
   assigned_role: 'kind',
 };
 
-const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category'];
+const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category', 'spot_check_count'];
 
 /** "Value error, must not be empty" → "Must not be empty". */
 export const tidyMessage = (msg: string): string => {

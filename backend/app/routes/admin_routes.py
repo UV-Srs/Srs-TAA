@@ -227,6 +227,7 @@ def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), cu
         vendor_name=payload.vendor_name,
         customer_name=payload.customer_name,
         part_category=payload.part_category or "MAIN PART",
+        spot_check_count=payload.spot_check_count,
         qr_code_value=qr_val,
         barcode_value=barcode_val,
         created_by=current_user.user_id
@@ -372,6 +373,7 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
     template.vendor_name = payload.vendor_name
     template.customer_name = payload.customer_name
     template.part_category = payload.part_category
+    template.spot_check_count = payload.spot_check_count
 
     for row in removed:
         db.delete(row)  # safe: nothing is recorded against these rows (checked above)

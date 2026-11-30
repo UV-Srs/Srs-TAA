@@ -41,19 +41,43 @@ PROTO_STATUS = {
 }
 REVIEWABLE = {"OPERATOR_APPROVED", "OPERATOR_REJECTED", "SUPERVISOR_IN_PROGRESS", "ON_HOLD"}
 COMPLETED = {"APPROVED", "REJECTED"}
-# Prototype: the supervisor spot checks 3 items the operator marked good.
-SPOT_CHECKS = 3
+# Fallback when a sheet has no value: the supervisor spot checks this many items the operator marked
+# good. Each sheet sets its own number (SheetTemplate.spot_check_count, edited by the admin).
+DEFAULT_SPOT_CHECKS = 5
 
 
-def spots_needed(parts: List[Optional[Dict[str, Any]]]) -> int:
-    """3 spot checks, or fewer when the lot has fewer good items to pick from."""
-    return min(SPOT_CHECKS, sum(1 for p in parts if p and p["r"] == "OK"))
+def spot_limit(template: Optional["SheetTemplate"]) -> int:
+    """How many spot checks this lot's sheet asks the supervisor for."""
+    n = getattr(template, "spot_check_count", None) if template else None
+    return n if isinstance(n, int) and n > 0 else DEFAULT_SPOT_CHECKS
+
+
+def spots_needed(parts: List[Optional[Dict[str, Any]]], limit: int = DEFAULT_SPOT_CHECKS) -> int:
+    """The sheet's spot-check count, or fewer when the lot has fewer good items to pick from."""
+    return min(limit, sum(1 for p in parts if p and p["r"] == "OK"))
 
 
 def lot_spots(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, Any]]:
     """Spot checks keyed by item index (prototype L.spot), dropping keys no longer in the lot."""
     raw = (review.spot_checks or {}) if review else {}
     return {str(columns.index(c)): v for c, v in raw.items() if c in columns}
+
+
+# A check the supervisor changed needs a reason of at least this many characters.
+MIN_REMARK_LEN = 10
+
+
+def remark_check_ids(operator_ng: List[str], supervisor_ng: List[str], disposition: Optional[str]) -> set:
+    """The checks of one item that need a remark: every check whose answer the supervisor changed from
+    the operator's (either way). `disposition` is kept for callers; it does not change the rule."""
+    return set(operator_ng) ^ set(supervisor_ng)
+
+
+def lot_check_remarks(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, str]]:
+    """The supervisor's remarks per check, keyed by item index then check id (like spot / svd)."""
+    raw = (review.check_remarks or {}) if review else {}
+    return {str(columns.index(c)): {k: t for k, t in (v or {}).items() if t}
+            for c, v in raw.items() if c in columns and v}
 
 
 def lot_answers(columns: List[str], review: Optional["SupervisorLotReview"]) -> Dict[str, Dict[str, Any]]:
@@ -114,16 +138,14 @@ def short_name(full_name: Optional[str]) -> str:
 
 
 def reading_status_values(lo: Optional[float], hi: Optional[float], v: Optional[float]) -> str:
-    """Prototype st(p, v): '' | 'bad' | 'warn' (within 10% of the range from a limit) | 'good'."""
+    """'' (no reading) | 'bad' (below min or above max) | 'good' (within min..max, limits included)."""
     if v is None:
         return ""
     if lo is None or hi is None:
         return "good"
-    b, e = (hi - lo) * 0.1, 1e-9
+    e = 1e-9
     if v < lo - e or v > hi + e:
         return "bad"
-    if v < lo + b - e or v > hi - b + e:
-        return "warn"
     return "good"
 
 
@@ -369,7 +391,9 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
         "supChecks": li["sup_checks"],
         "dims": dims,
         "spot": lot_spots(columns, review),
+        "spotLimit": spot_limit(t),
         "svd": lot_answers(columns, review),
+        "cRemarks": lot_check_remarks(columns, review),
         "supComment": (review.comment or "") if review else "",
         "oos": review.oos_action if review else None,
         "sup": sup,
