@@ -537,9 +537,6 @@ def set_supervisor_spot_check(
         if payload.r != "OK":
             raise HTTPException(status_code=422, detail="A spot check confirms a good item. Rejected items can't be spot checks.")
         _spot_ok(li, column_key, review)
-        limit = spot_limit(batch.template)
-        if column_key not in spots and len([c for c in spots if c in li["columns"]]) >= limit:
-            raise HTTPException(status_code=422, detail=f"Only {limit} spot checks per lot.")
         spots[column_key] = {"r": "OK", "ng": [], "dims": (spots.get(column_key) or {}).get("dims") or {}}
     review.spot_checks = spots
     db.commit()
@@ -682,7 +679,8 @@ def sign_supervisor_lot(
         raise HTTPException(status_code=422, detail=(
             f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
-    # Auto-pick 3 spot checks from operator-OK items not rejected by the supervisor.
+    # Spot checks the supervisor marked stay as they are. If none were marked, the system picks up to 3 at
+    # random from good items (not rejected) where the supervisor entered at least one reading.
     sup_dims = [li["dims"][str(it.item_id)] for it in li["dims_items"] if it.assigned_role == "supervisor"]
     sup_chk = list(li["sup_checks"].values())
 
@@ -690,13 +688,17 @@ def sign_supervisor_lot(
         return (any(k < len(v) and v[k] is not None for v in sup_dims)
                 or any(k < len(v) and v[k] is not None for v in sup_chk))
 
-    good_cols = [c for i, c in enumerate(columns)
-                 if parts[i] and parts[i].get("r") == "OK"
-                 and not (answers.get(c) or {}).get("ng")
-                 and _filled(i)]
-    n_pick = min(AUTO_SPOT_PICKS, len(good_cols))
-    auto_spots = random.sample(good_cols, n_pick) if good_cols else []
-    spots = {c: {"r": "OK", "ng": [], "dims": {}} for c in auto_spots}
+    def _good(i: int, c: str) -> bool:
+        return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
+
+    marked = {c: v for c, v in (review.spot_checks or {}).items()
+              if c in columns and _good(columns.index(c), c)}
+    if marked:
+        spots = marked
+    else:
+        good_cols = [c for i, c in enumerate(columns) if _good(i, c) and _filled(i)]
+        picks = random.sample(good_cols, min(AUTO_SPOT_PICKS, len(good_cols)))
+        spots = {c: {"r": "OK", "ng": [], "dims": {}} for c in picks}
     review.spot_checks = spots
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")

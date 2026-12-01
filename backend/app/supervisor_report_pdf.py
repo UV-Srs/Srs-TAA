@@ -247,6 +247,19 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
         if d in cnt:
             cnt[d] += 1
     n_samples = max([len(p["samples"]) for p in params] + [len(c["samples"]) for c in sup_checks] + [0])
+    # Sample columns shown: the template's own, plus any other item the supervisor measured (any item can be).
+    shown_set = set(range(n_samples))
+    for p in params:
+        if p.get("editable"):
+            shown_set |= {j for j, v in enumerate(dims.get(p["id"]) or []) if v is not None}
+    for c in sup_checks:
+        shown_set |= {j for j, v in enumerate(sup_res.get(c["id"]) or []) if v is not None}
+    shown = sorted(shown_set)
+    last_col = (shown[-1] + 1) if shown else 0
+
+    def covers(p: Dict[str, Any], k: int) -> bool:
+        """Item k has a sample reading cell for dimension p (the supervisor's dimensions cover every item)."""
+        return k < len(p["samples"]) or bool(p.get("editable") and k < len(dims.get(p["id"]) or []))
     readings = [(p, j, v) for p in params for j, v in enumerate(dims.get(p["id"]) or [])]
     filled = sum(1 for _, _, v in readings if v is not None)
     oos = [(p, j, v) for p, j, v in readings if reading_status_values(p.get("min"), p.get("max"), v) == "bad"]
@@ -276,16 +289,16 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     for p in params:
         if p.get("editable"):
             vals = dims.get(p["id"]) or []
-            sup_vals += [vals[j] if j < len(vals) else None for j in range(len(p["samples"]))]
+            sup_vals += [vals[j] if j < len(vals) else None for j in shown]
     for c in sup_checks:
         vals = sup_res.get(c["id"]) or []
-        sup_vals += [vals[j] if j < len(vals) else None for j in range(len(c["samples"]))]
+        sup_vals += [vals[j] if j < len(vals) else None for j in shown]
     for k in spots:
         if sup_rejected(k):
             continue
         for p in params:
             sv = (dims.get(p["id"]) or [])
-            from_sample = k < len(p["samples"]) and (p.get("editable") or (k < len(sv) and sv[k] is not None))
+            from_sample = covers(p, k) and (p.get("editable") or (k < len(sv) and sv[k] is not None))
             if not from_sample:
                 v = ((spot.get(str(k)) or {}).get("dims") or {}).get(p["id"])
                 sup_vals.append(v)
@@ -338,54 +351,55 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     def samples_table(plist: List[Dict[str, Any]], checks: List[Dict[str, Any]]) -> Table:
         """One sample table: the given dimensions, then the given supervisor checks."""
         head = [Paragraph("DIMENSION" if plist else "CHECK", S_TH), Paragraph("SPEC", S_TH)] + \
-               [Paragraph(str(j + 1), S_THC) for j in range(n_samples)] + [Paragraph("RESULT", S_TH)]
+               [Paragraph(str(j + 1), S_THC) for j in shown] + [Paragraph("RESULT", S_TH)]
         rows, style = [head], []
         for p in plist:
-            vals = (dims.get(p["id"]) or []) + [None] * n_samples
+            vals = (dims.get(p["id"]) or []) + [None] * last_col
             row = [Paragraph(f"<b>{esc(p['t'])}</b>", S_TXT), Paragraph(esc(p.get("spec")), S_SMALL)]
-            for j in range(n_samples):
-                v = vals[j] if j < len(p["samples"]) else None
+            for ci, j in enumerate(shown):
+                v = vals[j] if covers(p, j) else None
                 s = reading_status_values(p.get("min"), p.get("max"), v)
                 row.append(Paragraph(_fmt(v), S_C_NG if s == "bad" else S_C_WARN if s == "warn" else S_C))
                 if s == "bad":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), NG_BG))
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), NG_BG))
                 elif s == "warn":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), WARN_BG))
-            own = vals[:len(p["samples"])]
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), WARN_BG))
+            own = [vals[j] for j in shown if covers(p, j)]
             st = [reading_status_values(p.get("min"), p.get("max"), v) for v in own]
             got = sum(1 for v in own if v is not None)
             res = "Out of spec" if "bad" in st else f"{got}/{len(own)}" if got < len(own) else "Near limit" if "warn" in st else "OK"
             row.append(Paragraph(esc(res), S_C_NG if res == "Out of spec" else S_TXT))
             rows.append(row)
         if checks and plist:
-            rows.append([Paragraph("SUPERVISOR CHECKS", S_TH)] + [""] * (n_samples + 2))
+            rows.append([Paragraph("SUPERVISOR CHECKS", S_TH)] + [""] * (len(shown) + 2))
             style += [("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1)), ("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), SURFACE2)]
         for c in checks:
             vals = sup_res.get(c["id"]) or []
             row = [Paragraph(f"<b>{esc(c['t'])}</b>", S_TXT), Paragraph(esc(c.get("desc")), S_SMALL)]
-            for j in range(n_samples):
+            for ci, j in enumerate(shown):
                 v = vals[j] if j < len(vals) else None
                 row.append(Mark("tick", MARK, OK_C) if v == "OK" else Mark("cross", MARK, NG_C) if v == "NG" else "")
                 if v == "NG":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), NG_BG))
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), NG_BG))
+            vals = [vals[j] if j < len(vals) else None for j in shown]
             got = sum(1 for v in vals if v is not None)
             res = "Bad" if "NG" in vals else f"{got}/{len(vals)}" if got < len(vals) else "OK"
             row.append(Paragraph(esc(res), S_C_NG if res == "Bad" else S_TXT))
             rows.append(row)
-        sample_w = min(14 * mm, (width - 140 * mm) / n_samples)
-        tbl = Table(rows, colWidths=[60 * mm, 50 * mm] + [sample_w] * n_samples + [24 * mm], repeatRows=1, hAlign="LEFT")
+        sample_w = min(14 * mm, (width - 140 * mm) / max(len(shown), 1))
+        tbl = Table(rows, colWidths=[60 * mm, 50 * mm] + [sample_w] * len(shown) + [24 * mm], repeatRows=1, hAlign="LEFT")
         tbl.setStyle(_base_style(style))
         return tbl
 
     def methods_of(plist: List[Dict[str, Any]]) -> str:
         return " / ".join(sorted({p.get("method") for p in plist if p.get("method")}))
 
-    if n_samples:
+    if shown:
         child = [p for p in params if "child" in (p.get("grp") or "").lower()]
         main = [p for p in params if p not in child]
         if not child:
             # One table.
-            story += _section(f"{'Dimension check' if params else 'Supervisor checks'}, samples (items 1 – {n_samples})",
+            story += _section(f"{'Dimension check' if params else 'Supervisor checks'}, samples (items 1 – {last_col})",
                               methods_of(params))
             story.append(samples_table(params, sup_checks))
         else:
@@ -397,11 +411,11 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
             else:
                 child_title = f"Child part dimensions{f': {child_name}' if child_name else ''}"
                 main_title = "Main part dimensions"
-            story += _section(f"{child_title}, samples (items 1 – {n_samples})", methods_of(child))
+            story += _section(f"{child_title}, samples (items 1 – {last_col})", methods_of(child))
             story.append(samples_table(child, []))
             if main or sup_checks:
                 story.append(Spacer(1, 2 * mm))
-                story += _section(f"{main_title if main else 'Supervisor checks'}, samples (items 1 – {n_samples})",
+                story += _section(f"{main_title if main else 'Supervisor checks'}, samples (items 1 – {last_col})",
                                   methods_of(main))
                 story.append(samples_table(main, sup_checks))
 

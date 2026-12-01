@@ -36,7 +36,9 @@ export interface DimensionParam {
   max: number | null;
   spec: string;
   unit: string | null;
-  samples: string[]; // sample column keys, e.g. ["S1".."S5"]
+  samples: string[]; // sample column keys, e.g. ["S1".."S5"]; the supervisor's cover every item of the lot
+  /** How many of those columns the template itself lists (the rest are added so any item can be measured). */
+  base?: number;
   method: string;
   /** Agreed rule: the supervisor enters this reading only when the dimension is assigned to them. */
   editable: boolean;
@@ -49,7 +51,8 @@ export interface SupervisorCheck {
   t: string;
   desc: string;
   method: string;
-  samples: string[]; // sample column keys, e.g. ["S1".."S5"]
+  samples: string[]; // sample column keys, e.g. ["S1".."S5"]; cover every item of the lot
+  base?: number; // columns the template itself lists
 }
 
 export type CheckResult = 'OK' | 'NG';
