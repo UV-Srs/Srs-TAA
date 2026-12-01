@@ -209,10 +209,24 @@ def _person(user: Optional[User]) -> Optional[Dict[str, Any]]:
     return {"id": user.user_id, "name": user.full_name} if user else None
 
 
+def extend_columns(cols: List[str], n: int) -> List[str]:
+    """Sample columns for a lot of n items: the template's own, cut to n, then continued in the same style
+    (S11, S12, ... or 11, 12, ...) so the supervisor can measure any item. The frontend uses the same rule."""
+    if not n:
+        return cols
+    if len(cols) >= n:
+        return cols[:n]
+    m = re.fullmatch(r"([A-Za-z]*)(\d+)", cols[-1]) if cols else None
+    prefix = m.group(1) if m else "S"
+    return cols + [f"{prefix}{j + 1}" for j in range(len(cols), n)]
+
+
 def sample_columns(item: TemplateControlItem, n_items: int) -> List[str]:
-    """The item's sample columns that exist in this lot: sample j is measured on item j+1, so a
-    lot of 10 items has at most 10 samples even when the template lists more (S1..S11)."""
+    """The item's sample columns in this lot: sample j is measured on item j+1. Dimensions and checks
+    assigned to the supervisor cover every item of the lot; the operator's keep the template's columns."""
     cols = _columns(item)
+    if item.assigned_role == "supervisor":
+        return extend_columns(cols, n_items)
     return cols[:n_items] if n_items else cols
 
 
