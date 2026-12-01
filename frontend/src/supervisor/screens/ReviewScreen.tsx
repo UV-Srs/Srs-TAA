@@ -51,7 +51,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const rows = visible.length ? visible.map((k) => {
     const q = L.parts[k] ?? null;
     const sk = svStatusItem(L, k);
-    const tag: [string, string] | undefined = sk === 'spot' && spotMissing(ws, L, k) > 0 ? ['warn', 'Measure'] : SV_TAG[sk];
+    const tag: [string, string] | undefined = SV_TAG[sk];
     return (
       <li key={k} className={`irow ${k === i ? 'now' : q && q.r === 'NG' ? 'bad' : q ? 'good' : ''}`}>
         <button className="ilabel" onClick={() => c.svitem(k)}>
@@ -108,9 +108,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     todo: rejGood ? `${foundBad}Decide it below.` : 'The operator marked this item bad. Decide it.',
     rejected: `${foundBad}Rejected by you.`,
     hold: `${foundBad}Kept on hold by you.`,
-    spot: spotLeft
-      ? `Spot checked by you. Enter every dimension reading (${spotLeft} still to do).`
-      : 'Spot checked by you. All dimensions measured.',
+    spot: 'Spot checked by you.',
     approved: `${foundBad}Approved by you.`,
     none: p ? `The operator marked this item ${isBad ? 'bad' : 'good'}.` : 'Not checked by the operator.',
   };
@@ -120,6 +118,22 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <h2>Item {i + 1} <span className="of">of {N}</span></h2>
         <p className={`sub ${ist === 'todo' || ist === 'rejected' ? 'ngt' : ''}`}>{decTxt[ist]}</p>
       </div>
+      {p && p.r === 'OK' && (
+        <div className="spotwrap">
+          <button
+            className={`spotbtn ${spot ? 'on' : ''}`}
+            onClick={c.svspot3}
+            aria-pressed={!!spot}
+            disabled={rejGood && !spot}
+            title={rejGood ? 'An item you rejected cannot be a spot check' : undefined}
+          >
+            {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
+          </button>
+          <span className="sub spotnote">
+            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> optional. If you mark none, 3 are picked for you at Save</>}
+          </span>
+        </div>
+      )}
     </div>
   );
 
@@ -216,14 +230,17 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
 
   const isSample = i < NS;
   const tiles: DimensionParam[] = isSample ? sampleParams(ws, L, i) : PARAMS;
-  const spotSec = !!spot && PARAMS.length > 0 && (
+  // Your own dimensions are typed in the sample section below; a spot check can also take readings for the operator's.
+  const spotParams = PARAMS.filter((d) => !d.editable);
+  const spotSec = !!spot && spotParams.length > 0 && (
     <>
       <div className="fsec">
-        Spot check dimensions, item {i + 1}
-        <span className="fsec-sub">required: {PARAMS.length - spotLeft} of {PARAMS.length} measured</span>
+        Spot check readings of the operator's dimensions, item {i + 1}
+        <span className="fsec-sub">optional</span>
       </div>
       <div className="dtiles six">
-        {PARAMS.map((d, pi) => {
+        {spotParams.map((d) => {
+          const pi = PARAMS.indexOf(d);
           const sampleV = i < d.samples.length ? dimValue(L, d, i) : null;
           // A sample reading entered by the operator stays theirs; anything else the supervisor types.
           const canEdit = spotUsesSample(d, i) || sampleV == null;
@@ -240,11 +257,10 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           );
         })}
       </div>
-      <p className="sub" style={{ margin: '6px 0 0' }}>A spot check counts once every dimension is measured on this item.</p>
     </>
   );
   const checksHere = isSample ? sampleChecks(ws, L, i) : [];
-  const hasSec = !spot && NS > 0 && (PARAMS.length > 0 || (tpl?.supChecks ?? []).length > 0);
+  const hasSec = NS > 0 && (PARAMS.length > 0 || (tpl?.supChecks ?? []).length > 0);
   const dims = hasSec && (
     <>
       <div className="fsec">
@@ -330,7 +346,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           {actions}
           {goodNote}
           {spotSec}
-          {spot && isSample && sampleChecks(ws, L, i).length > 0 && <SampleChecks ws={ws} c={c} lot={L} i={i} />}
           {dims}
           <div className="grow"></div>
           <div className="actionbar">

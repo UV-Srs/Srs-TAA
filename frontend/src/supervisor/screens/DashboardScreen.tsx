@@ -31,7 +31,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo }) =>
   const mine = lots.filter((l) => l.sup?.by?.id === ws.me.id && ['completed', 'onhold'].includes(l.status));
   const mineT = mine.filter((l) => isToday(l.sup?.at));
   // Prototype: mineT.length * 60 (10 samples x 6 dimensions per lot); here each lot's own count.
-  const readingsToday = mineT.reduce((a, l) => a + paramsOf(ws, l).reduce((s, p) => s + p.samples.length, 0), 0);
+  const readingsToday = mineT.reduce((a, l) => a + paramsOf(ws, l).reduce((s, p) => s + (p.base ?? p.samples.length), 0), 0);
 
   const fc: Record<string, number> = {};
   lots.forEach((l) => l.parts.forEach((p) => {
