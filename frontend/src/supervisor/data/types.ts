@@ -36,7 +36,9 @@ export interface DimensionParam {
   max: number | null;
   spec: string;
   unit: string | null;
-  samples: string[]; // sample column keys, e.g. ["S1".."S5"]
+  samples: string[]; // sample column keys, e.g. ["S1".."S5"]; the supervisor's cover every item of the lot
+  /** How many of those columns the template itself lists (the rest are added so any item can be measured). */
+  base?: number;
   method: string;
   /** Agreed rule: the supervisor enters this reading only when the dimension is assigned to them. */
   editable: boolean;
@@ -49,7 +51,8 @@ export interface SupervisorCheck {
   t: string;
   desc: string;
   method: string;
-  samples: string[]; // sample column keys, e.g. ["S1".."S5"]
+  samples: string[]; // sample column keys, e.g. ["S1".."S5"]; cover every item of the lot
+  base?: number; // columns the template itself lists
 }
 
 export type CheckResult = 'OK' | 'NG';
@@ -123,10 +126,14 @@ export interface Lot {
   /** Supervisor check results by SupervisorCheck.id, one per sample column (null = not done). */
   supChecks: Record<string, (CheckResult | null)[]>;
   dims: Record<string, (number | null)[]>;
-  /** Supervisor spot checks, keyed by item index (0-based, as a string). At most 3. */
+  /** Supervisor spot checks, keyed by item index (0-based, as a string). At most spotLimit. */
   spot: Record<string, SpotCheck>;
+  /** How many spot checks this lot's sheet asks for (set per sheet by the admin). */
+  spotLimit: number;
   /** Supervisor's answers that differ from the operator's, keyed by item index (0-based, as a string). */
   svd: Record<string, ItemAnswer>;
+  /** Why the supervisor changed a check: item index (0-based, as a string) then check id. */
+  cRemarks: Record<string, Record<string, string>>;
   /** Supervisor comments printed on the report. */
   supComment: string;
   oos: string | null;
@@ -144,8 +151,11 @@ export interface Workspace {
   serverTime: string;
 }
 
-/** Prototype: the supervisor spot checks 3 good items per lot. */
-export const SPOT_CHECKS = 3;
+/** Used only when a lot arrives without its own spotLimit; each sheet sets the real number. */
+export const DEFAULT_SPOT_CHECKS = 5;
+
+/** A Conditionally OK decision needs a reason of at least this many characters (same rule as the server). */
+export const MIN_REMARK_LEN = 10;
 
 export const OOS_ACTIONS = ['Re-measured, confirmed', 'Lot put on hold', 'Process adjusted'] as const;
 

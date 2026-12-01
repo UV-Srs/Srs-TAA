@@ -1,4 +1,4 @@
-import { SPOT_CHECKS, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
+import { DEFAULT_SPOT_CHECKS, MIN_REMARK_LEN, type CheckItem, type Disposition, type CheckResult, type DimensionParam, type Lot, type Part, type ProtoStatus, type SupervisorCheck, type TemplateRef, type Workspace } from '../data/types';
 import { lotTsMs } from './format';
 
 /**
@@ -25,6 +25,15 @@ export const lotSize = (l: Lot): number => l.qty || l.parts.length;
  * lists more (e.g. S1..S11 on a lot of 10). Trimmed copies are cached per template and size so
  * the same lot always gets the same objects (screens compare them by identity).
  */
+/** Sample columns for a lot of n items: the template's own, then continued in the same style (S11, S12 ...). */
+export function extendColumns(cols: string[], n: number): string[] {
+  if (!n) return cols;
+  if (cols.length >= n) return cols.slice(0, n);
+  const m = cols.length ? /^([A-Za-z]*)(\d+)$/.exec(cols[cols.length - 1]) : null;
+  const prefix = m ? m[1] : 'S';
+  return [...cols, ...Array.from({ length: n - cols.length }, (_, i) => `${prefix}${cols.length + i + 1}`)];
+}
+
 const trimCache = new WeakMap<TemplateRef, Map<number, { params: DimensionParam[]; supChecks: SupervisorCheck[] }>>();
 function trimmed(ws: Workspace, l: Lot) {
   const t = templateOf(ws, l);
@@ -34,8 +43,13 @@ function trimmed(ws: Workspace, l: Lot) {
   if (!byN) { byN = new Map(); trimCache.set(t, byN); }
   let v = byN.get(n);
   if (!v) {
-    const cut = <T extends { samples: string[] }>(x: T): T => (n && x.samples.length > n ? { ...x, samples: x.samples.slice(0, n) } : x);
-    v = { params: t.params.map(cut), supChecks: t.supChecks.map(cut) };
+    // The supervisor's dimensions and checks cover every item of the lot (same column names as the server);
+    // the operator's keep the template's columns, cut to the lot size.
+    const cut = <T extends { samples: string[]; base?: number }>(x: T, all: boolean): T => {
+      const base = n ? Math.min(x.samples.length, n) : x.samples.length;
+      return { ...x, samples: all ? extendColumns(x.samples, n) : n && x.samples.length > n ? x.samples.slice(0, n) : x.samples, base };
+    };
+    v = { params: t.params.map((p) => cut(p, p.editable)), supChecks: t.supChecks.map((c) => cut(c, true)) };
     byN.set(n, v);
   }
   return v;
@@ -53,13 +67,12 @@ export function itemById(ws: Workspace, id: string): CheckItem | undefined {
   return undefined;
 }
 
-/** Prototype st(p, v): bad outside min/max, warn within 10% of the range from a limit. */
+/** st(p, v): only two results, good (within min..max, limits included) or bad (below min or above max). */
 export function st(p: DimensionParam, v: number | null | undefined): '' | 'bad' | 'warn' | 'good' {
   if (v == null) return '';
   if (p.min == null || p.max == null) return 'good';
-  const b = (p.max - p.min) * 0.1, e = 1e-9;
+  const e = 1e-9;
   if (v < p.min - e || v > p.max + e) return 'bad';
-  if (v < p.min + b - e || v > p.max - b + e) return 'warn';
   return 'good';
 }
 
@@ -155,6 +168,11 @@ export const sampleOwnDone = (ws: Workspace, l: Lot, j: number): boolean =>
   sampleParams(ws, l, j).every((p) => !p.editable || dimValue(l, p, j) != null)
   && sampleChecks(ws, l, j).every((c) => checkValue(l, c, j) != null);
 
+/** Readings and checks the supervisor entered on item j (the operator's own readings don't count). */
+export const ownReadingCount = (ws: Workspace, l: Lot, j: number): number =>
+  sampleParams(ws, l, j).filter((p) => p.editable && dimValue(l, p, j) != null).length
+  + sampleChecks(ws, l, j).filter((c) => checkValue(l, c, j) != null).length;
+
 /** Prototype sampleCount: readings and checks done in sample j. */
 export const sampleCount = (ws: Workspace, l: Lot, j: number): number =>
   sampleParams(ws, l, j).filter((p) => dimValue(l, p, j) != null).length
@@ -167,17 +185,7 @@ export const sampleTotal = (ws: Workspace, l: Lot, j: number): number =>
 /** Item still to do: a bad item without a decision, or a sample with readings the supervisor still has to enter. */
 export const isTodo = (ws: Workspace, l: Lot, k: number): boolean => {
   // A bad item (operator's, or found bad by the supervisor) with no decision yet
-  if (itemDecision(l, k) === null) return true;
-  // A sample item whose supervisor readings / checks are not all in
-  if (k < nSamples(ws, l) && !sampleOwnDone(ws, l, k)) return true;
-  // A marked spot check still missing a dimension reading the supervisor can type
-  if (l.spot?.[String(k)] && !supRejected(l, k)) {
-    return paramsOf(ws, l).some((p) => {
-      if (spotDimValue(l, p, k) != null) return false;
-      const sampleV = k < p.samples.length ? dimValue(l, p, k) : null;
-      return spotUsesSample(p, k) || sampleV == null;
-    });
-  }
+  if (itemDecision(l, k) === null || needsRemark(l, k)) return true;
   return false;
 };
 
@@ -195,9 +203,12 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
 
-/** Spot checks needed: 3, or fewer when the lot has fewer good items (same rule as the server). */
-export const spotsNeeded = (l: Lot): number =>
-  Math.min(SPOT_CHECKS, l.parts.filter((p) => p && p.r === 'OK').length);
+/** How many spot checks the lot's sheet stored (kept for old data; no longer drives the review). */
+export const spotLimitOf = (l: Lot): number =>
+  Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
+
+/** Spot checks are auto-picked by the system at submit time; none required manually. */
+export const spotsNeeded = (_l: Lot): number => 0;
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -222,6 +233,44 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
   return undefined;
 }
 
+/** The supervisor's remark on one check of item k (empty when none was written). */
+export const checkRemarkOf = (l: Lot, k: number, checkId: string): string => l.cRemarks?.[String(k)]?.[checkId] ?? '';
+
+/**
+ * The checks of item k that need a remark: every check whose answer the supervisor changed from the
+ * operator's (either way). Same rule as the server.
+ */
+export const remarkCheckIds = (l: Lot, k: number): Set<string> => {
+  const p = l.parts[k];
+  if (!p) return new Set();
+  const op = new Set(p.r === 'NG' ? p.ng.map((n) => n.id) : []);
+  const sup = effAns(l, k);
+  const ids = new Set<string>();
+  op.forEach((id) => { if (!sup.has(id)) ids.add(id); });
+  sup.forEach((id) => { if (!op.has(id)) ids.add(id); });
+  return ids;
+};
+
+/** A check that needs a remark and has no usable one yet. */
+export const checkNeedsRemark = (l: Lot, k: number, checkId: string): boolean =>
+  remarkCheckIds(l, k).has(checkId) && checkRemarkOf(l, k, checkId).trim().length < MIN_REMARK_LEN;
+
+/** How many checks of item k still need a remark. */
+export const missingRemarks = (l: Lot, k: number): number =>
+  [...remarkCheckIds(l, k)].filter((id) => checkRemarkOf(l, k, id).trim().length < MIN_REMARK_LEN).length;
+
+/** The lot's remarks with item k's cleaned up: only checks that still need one keep theirs (same as the server). */
+export const prunedRemarks = (l: Lot, k: number): Record<string, Record<string, string>> => {
+  const all = { ...(l.cRemarks ?? {}) };
+  const need = remarkCheckIds(l, k);
+  const kept = Object.fromEntries(Object.entries(all[String(k)] ?? {}).filter(([id]) => need.has(id)));
+  if (Object.keys(kept).length) all[String(k)] = kept; else delete all[String(k)];
+  return all;
+};
+
+/** The item has a check the supervisor changed (or accepted) that still has no remark. */
+export const needsRemark = (l: Lot, k: number): boolean => missingRemarks(l, k) > 0;
+
 /**
  * The supervisor's status of item k. Bad items (the operator's, or good items the supervisor found
  * bad) are decided: Approved / On hold / Rejected. Other good items can be spot checked.
@@ -229,7 +278,7 @@ export function itemDecision(l: Lot, k: number): Disposition | null | undefined 
 export function svStatusItem(l: Lot, k: number): ItemStatus {
   const d = itemDecision(l, k);
   if (d !== undefined) {
-    if (!d) return 'todo';
+    if (!d || needsRemark(l, k)) return 'todo';
     return d === 'Rejected' ? 'rejected' : d === 'On hold' ? 'hold' : 'approved';
   }
   if (l.spot?.[String(k)]) return 'spot';
@@ -239,7 +288,7 @@ export function svStatusItem(l: Lot, k: number): ItemStatus {
 /** Prototype SV_TAG: [pill class, text] for the item list. */
 export const SV_TAG: Partial<Record<ItemStatus, [string, string]>> = {
   // A good spot check reads as Approved; the ★ next to the item already marks it as a spot check.
-  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Approved'],
+  todo: ['ng', '✕ Decide'], rejected: ['ng', 'Rejected'], hold: ['warn', 'On hold'], spot: ['ok', 'Approved'], approved: ['ok', 'Conditionally OK'],
 };
 
 /** Prototype effAns: the checks answered No for item k (the supervisor's answers, else the operator's). */
@@ -280,8 +329,15 @@ export function supSummary(ws: Workspace, l: Lot) {
   let filled = 0;
   let total = 0;
   const count = (v: unknown) => { total++; if (v != null) filled++; };
-  paramsOf(ws, l).filter((p) => p.editable).forEach((p) => p.samples.forEach((_, j) => count(dimValue(l, p, j))));
-  supChecksOf(ws, l).forEach((c) => c.samples.forEach((_, j) => count(checkValue(l, c, j))));
+  // Columns that count: the template's own, plus any other item the supervisor measured.
+  paramsOf(ws, l).filter((p) => p.editable).forEach((p) => p.samples.forEach((_, j) => {
+    const v = dimValue(l, p, j);
+    if (j < (p.base ?? p.samples.length) || v != null) count(v);
+  }));
+  supChecksOf(ws, l).forEach((c) => c.samples.forEach((_, j) => {
+    const v = checkValue(l, c, j);
+    if (j < (c.base ?? c.samples.length) || v != null) count(v);
+  }));
   spotsOf(l).filter((k) => !supRejected(l, k)).forEach((k) => paramsOf(ws, l).forEach((p) => {
     const fromSample = k < p.samples.length && (p.editable || dimValue(l, p, k) != null);
     if (!fromSample) count(l.spot[String(k)]?.dims?.[p.id] ?? null);
@@ -300,13 +356,13 @@ export const ITEM_FILTERS: [ItemFilter, string][] = [
   ['hold', 'On hold'], ['spot', 'Spot check'], ['measured', 'Measured'],
 ];
 
-/** Prototype svFilt2 filter: the item indexes shown in the list. Measured = the sample items. */
+/** Prototype svFilt2 filter: the item indexes shown in the list. Measured = items the supervisor measured. */
 export function svVisibleItems(ws: Workspace, l: Lot, f: ItemFilter): number[] {
   const n = nItems(ws, l);
   const S = nSamples(ws, l);
   const all = Array.from({ length: n }, (_, k) => k);
   if (f === 'all') return all;
-  if (f === 'measured') return all.filter((k) => k < S);
+  if (f === 'measured') return all.filter((k) => k < S && ownReadingCount(ws, l, k) > 0);
   if (f === 'spot') return all.filter((k) => !!l.spot?.[String(k)]);
   // Good spot checks are tagged Approved, so they are listed under Approved too.
   if (f === 'approved') return all.filter((k) => ['approved', 'spot'].includes(svStatusItem(l, k)));
@@ -329,7 +385,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     });
     sampleChecks(ws, l, s).forEach((c) => { if (checkValue(l, c, s) == null) ownMissing++; });
   }
-  const dec = b.filter((i) => !!itemDecision(l, i)).length;
+  const dec = b.filter((i) => !!itemDecision(l, i) && !needsRemark(l, i)).length;
   const spot = spotsDone(ws, l);
   const spotNeed = spotsNeeded(l);
   return {
@@ -338,7 +394,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length && ownMissing === 0 && spot >= spotNeed,
+    ready: dec === b.length,
   };
 }
 
@@ -347,7 +403,7 @@ export function dimStatusSV(p: DimensionParam, vals: (number | null)[]): [string
   const s = vals.map((v) => st(p, v));
   const f = vals.filter((v) => v != null).length;
   if (s.includes('bad')) return ['ng', 'Out of spec'];
-  if (f < p.samples.length) return ['neutral', `${f}/${p.samples.length}`];
+  if (f < vals.length) return ['neutral', `${f}/${vals.length}`];
   if (s.includes('warn')) return ['warn', 'Near limit'];
   return ['ok', '✓'];
 }

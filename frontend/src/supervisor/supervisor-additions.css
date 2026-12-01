@@ -159,3 +159,115 @@
 
 /* Report grid: a check the supervisor changed from the operator's answer */
 .sv-root .rt td.chg{outline:2px solid var(--warn);outline-offset:-2px}
+
+/* A check the supervisor changed: its remark box, inside the card */
+/* Visual check cards stay in two columns; a card with a remark box takes the full row, so no neighbour is stretched */
+.sv-root .fcard.wide { grid-column: 1 / -1; }
+/* Report: the checks the supervisor changed, with their remarks */
+.sv-root .chgtbl { width: 100%; }
+.sv-root .chgtbl td.ds { white-space: normal; min-width: 220px; }
+.sv-root .chgtbl td.ng { color: var(--ng, #dc2626); font-weight: 700; }
+.sv-root .chgtbl td.ok { color: var(--ok, #15803d); font-weight: 700; }
+
+/* A saved remark folds into one short line inside its card */
+.sv-root .fcard .cardnote { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; font-size: 12px; min-width: 0; }
+.sv-root .fcard .cardnote b { flex: none; color: var(--text, #1f2937); }
+.sv-root .fcard .cardnote-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text, #1f2937); }
+.sv-root .fcard .linkbtn { flex: none; background: none; border: 0; padding: 0; font: inherit; font-weight: 600; text-decoration: underline; color: var(--accent, #2563eb); cursor: pointer; }
+.sv-root .fcard.yn { flex-wrap: wrap; }
+.sv-root .fcard.yn .fb { flex: 1 1 0; min-width: 0; }
+.sv-root .fcard .cardwhy { flex: 1 0 100%; margin-top: 4px; display: flex; flex-direction: column; gap: 6px; }
+.sv-root .fcard .cardwhy label { font-size: 13px; font-weight: 600; color: var(--text, inherit); }
+.fcard .cardwhy textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 56px;
+  padding: 8px 10px; font: inherit; color: var(--text, #1f2937);
+  border: 1px solid var(--line, #cbd5e1); border-radius: 10px; background: var(--surface, #fff);
+}
+.fcard .cardwhy textarea[aria-invalid="true"] { border-color: var(--ng, #dc2626); }
+.fcard .cardwhy .err { color: var(--ng, #dc2626); font-weight: 600; font-size: 12px; }
+.svact2 .sub.err { color: var(--ng, #dc2626); font-weight: 600; margin: 10px 0 0; }
+
+/* =====================================================================================
+   Phones (700px and below). supervisor.css is desktop-first; the rules above keep a 220px
+   item list beside the item (fine on a tablet) and the lot list as a wide table, which squeezes
+   everything on a phone. Here the review stacks, the lot list becomes cards, and the scan card
+   stacks, like the admin and operator screens do.
+   ===================================================================================== */
+@media (max-width:700px){
+  /* Narrower icon rail and tighter page padding so the content gets the width */
+  .sv-root .svshell,.sv-root .svshell.compact{grid-template-columns:56px minmax(0,1fr)}
+  .sv-root .svnav2,.sv-root .svshell.compact .svnav2{padding:10px 6px}
+  .sv-root .sv-page{padding:16px 12px 32px}
+  .sv-root .home{padding:12px 12px 28px}
+  .sv-root .sv-ban{margin:10px 12px 0}
+
+  /* Scan screen: picture above the text, full-width field and buttons */
+  .sv-root .home-top{padding:14px}
+  .sv-root .scancard{flex-direction:column;align-items:flex-start;gap:10px}
+  .sv-root .scancard h2{overflow-wrap:anywhere}
+  .sv-root .typebox{flex-wrap:wrap;margin-top:14px}
+  .sv-root .typebox input{min-width:0;flex:1 1 140px}
+  .sv-root .sv-scanacts{grid-template-columns:1fr}
+  .sv-root .mystats,.sv-root .kpis,.sv-root .sv-att.four,.sv-root .kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+  /* Lots: each row becomes a card (the table is too wide for a phone) */
+  .sv-root .sv-card.flush{overflow:visible;background:transparent;border:0;box-shadow:none}
+  .sv-root .sv-table,.sv-root .sv-table tbody{display:block;width:100%}
+  .sv-root .sv-table thead{display:none}
+  .sv-root .sv-table tr.click{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 14px;margin-bottom:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+  .sv-root .sv-table tr.click td{display:block;padding:2px 0;border:0;background:transparent;text-align:left}
+  .sv-root .sv-table tr.click:hover td{background:transparent}
+  .sv-root .sv-table tr.click td:nth-child(1){grid-column:1 / -1;overflow-wrap:anywhere}
+  .sv-root .sv-table tr.click td:nth-child(7){grid-column:1 / -1;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:4px 0 6px;text-align:left}
+  .sv-root .sv-table tr.click td:nth-child(7) .pill{margin-top:0}
+  .sv-root .sv-table tr.click td:nth-child(n+2):nth-child(-n+6){grid-column:1 / -1;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+  .sv-root .sv-table tr.click td[data-label]::before{content:attr(data-label);flex:none;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+  .sv-root .sv-table tr.click td[data-label]:not(:last-child){text-align:right}
+
+  /* Lot review: the item list stacks above the item instead of squeezing beside it */
+  .sv-root .opshell{height:auto;overflow:visible}
+  .sv-root .opshell>.layout{flex:none;min-height:0;grid-template-rows:none}
+  .sv-root .opshell>.pvwrap{overflow-x:hidden;padding:16px 12px 0}
+  .sv-root .pvhead{flex-direction:column;align-items:stretch;gap:10px}
+  .sv-root .pvsum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+  .sv-root .pvsum span{min-width:0}
+  .sv-root .opshell>.pvwrap .actionbar{position:relative;bottom:auto}
+  .sv-root .sv-card:not(.flush){overflow-x:auto}
+  .sv-root .opshell>.layout.svlayout,.sv-root .svlayout,.sv-root .svlayout.withkp{grid-template-columns:minmax(0,1fr)}
+  .sv-root .opshell .opside{height:auto;max-height:none;border-right:0;border-bottom:1px solid var(--line);position:static}
+  .sv-root .svlayout .side{padding:12px 12px}
+  .sv-root .svlayout .opside .bignum{font-size:34px}
+  .sv-root .opshell .opside .ilist{max-height:168px;overflow-y:auto}
+  .sv-root .opshell .main,.sv-root .svlayout .main{height:auto;overflow:visible;padding:14px 12px 0}
+  .sv-root .lotbar{flex-wrap:wrap;padding:6px 10px}
+  .sv-root .lotbar>div{flex:1 1 40%;min-height:0;padding:6px 8px;border-left:0}
+  .sv-root .lotbar>div:first-child{flex:1 1 100%}
+  .sv-root .lotbar .wide{flex-basis:100%;order:9}
+  .sv-root .lotbar b{white-space:normal;overflow-wrap:anywhere}
+  .sv-root .ckhead h2{font-size:20px}
+  .sv-root .spotwrap{align-items:flex-start}
+
+  /* Check cards: text first, the OK / Not OK buttons stay reachable */
+  .sv-root .fcard.yn{padding:10px 12px;gap:10px}
+  .sv-root .fcard.yn .fb{min-width:0;overflow-wrap:anywhere}
+  .sv-root .ynb.ynb2 button{width:46px;height:46px;font-size:20px;border-radius:12px}
+  .sv-root .dtiles,.sv-root .dtiles.six{grid-template-columns:minmax(0,1fr)}
+
+  /* Decision buttons and the bottom bar wrap instead of overflowing */
+  .sv-root .svact2{padding:10px 12px}
+  .sv-root .svact2 .hint{flex:1 1 100%;min-width:0}
+  .sv-root .svact2 .decrow{flex:1 1 100%}
+  .sv-root .svact2 .decrow .btn.big{flex:1 1 100%;min-width:0}
+  .sv-root .svlayout .actionbar{position:static;flex-wrap:wrap;gap:8px;margin:16px -12px 0;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px))}
+  .sv-root .svlayout .actionbar .hint{flex:1 1 100%;min-width:0;font-size:13px}
+  .sv-root .svlayout .actionbar .btn.big{flex:1 1 calc(50% - 4px);min-width:0;padding:0 10px;font-size:15px;white-space:normal;line-height:1.2}
+  .sv-root .svlayout .actionbar .btn.big.primary{flex-basis:100%}
+  .sv-root .unsaved .btn{flex:1}
+  .sv-toast{bottom:90px;max-width:92vw}
+}
+
+/* Portrait tablets: let the four bottom buttons shrink and wrap their text instead of overlapping */
+@media (min-width:701px) and (max-width:900px){
+  .sv-root .svlayout .actionbar .btn.big{min-width:0;white-space:normal;line-height:1.2;padding:0 8px}
+  .sv-root .opshell>.pvwrap{overflow-x:hidden}
+}

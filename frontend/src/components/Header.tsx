@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { User, InAppNotification } from '../types';
+import { fmtTimeIST } from '../lib/time';
 import {
   Bell, FileText, LayoutDashboard, Users, PlusCircle,
   ShieldCheck, WifiOff, LogOut, ChevronDown, Check, UserCircle2
@@ -276,7 +277,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <div className="flex-1 min-w-0">
                           <p className="text-[var(--ink)] leading-snug">{n.text}</p>
                           <span className="text-[11px] text-[var(--muted)] mt-1 block font-normal">
-                            {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {fmtTimeIST(n.created_at)}
                           </span>
                         </div>
                       </button>

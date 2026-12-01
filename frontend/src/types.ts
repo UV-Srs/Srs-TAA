@@ -54,6 +54,8 @@ export interface SheetTemplate {
   vendor_name?: string;
   customer_name?: string;
   part_category?: string;
+  /** Items the supervisor spot checks per lot (admin-editable). */
+  spot_check_count?: number;
   qr_code_value?: string;
   barcode_value?: string;
   created_by?: number;
