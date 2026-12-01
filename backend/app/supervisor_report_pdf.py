@@ -10,7 +10,7 @@ Built from the supervisor workspace data (serialize_lot / serialize_template), s
 shows exactly what the supervisor sees, including review state not stored in the checksheet.
 """
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from reportlab.lib import colors
@@ -57,8 +57,12 @@ DEC_COLOR = {"Approved": OK_C, "On hold": WARN_C, "Rejected": NG_C}
 MARK = 6.5
 
 
+# Same fixed IST offset the other exports use, so the PDF does not depend on the server's clock zone.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def _time(iso: Optional[str]) -> str:
-    """Stored times are UTC ISO strings; show them in the server's local time, like the screen."""
+    """Stored times are UTC ISO strings; show them in IST, like the screen."""
     if not iso:
         return ""
     try:
@@ -67,7 +71,7 @@ def _time(iso: Optional[str]) -> str:
         return iso
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone().strftime("%d %b %Y, %I:%M %p").lstrip("0")
+    return dt.astimezone(IST).strftime("%d %b %Y, %I:%M %p").lstrip("0")
 
 
 def _fmt(v: Optional[float]) -> str:

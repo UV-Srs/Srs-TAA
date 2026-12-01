@@ -105,12 +105,12 @@ const LotRow: React.FC<{ ws: Workspace; x: Lot; onOpen: () => void }> = ({ ws, x
   return (
     <tr className="click" onClick={onOpen}>
       <td><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
-      <td>{shortName(x.op?.by?.name)}</td>
-      <td className="n">{x.qty}</td>
-      <td className="n">{ng ? <span className="pill ng">{ng}</span> : '0'}</td>
-      <td>{review}</td>
-      <td>{when}</td>
-      <td>
+      <td data-label="Operator">{shortName(x.op?.by?.name)}</td>
+      <td className="n" data-label="Items">{x.qty}</td>
+      <td className="n" data-label="Bad">{ng ? <span className="pill ng">{ng}</span> : '0'}</td>
+      <td data-label="Review">{review}</td>
+      <td data-label="Submitted / saved">{when}</td>
+      <td data-label="Status">
         <span className={`pill ${stt === 'New' ? 'info' : stt === 'Completed' ? 'ok' : 'warn'}`}>{stt}</span>
         {x.status === 'supervisor' && x.returnNote && <div><span className="pill ng sm">Reopened by admin</span></div>}
         {lockedByOther && x.lockBy && <div className="sub">Being reviewed by {shortName(x.lockBy.name)}</div>}
