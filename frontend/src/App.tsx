@@ -117,7 +117,10 @@ export const App: React.FC = () => {
   // Polling fallback: catches SCAN_NOT_FOUND events if WebSocket missed them
   useEffect(() => {
     if (!currentUser || isMobileDevice()) return;
+    // The WebSocket normally delivers this instantly; this poll is only a safety net, so it is slow and
+    // idle while the tab is hidden (it used to run every 2 seconds on every desktop).
     const interval = setInterval(async () => {
+      if (document.hidden) return;
       try {
         const scan = await fetchPendingScan();
         if (!scan) return;
@@ -125,7 +128,7 @@ export const App: React.FC = () => {
           handleOpenCreateBatch(scan.raw_code, '', scan.raw_code);
         }
       } catch {}
-    }, 2000);
+    }, 10000);
     return () => clearInterval(interval);
   }, [currentUser]);
 

@@ -11,6 +11,7 @@ from backend.app.models import (
 from backend.app.schemas import OperatorSubmitRequest, InspectionBatchResponse
 from backend.app.auth import require_operator
 from backend.app.audit import log_audit
+from backend.app import quota, lot_claim
 from backend.app.notifications import send_notification
 from backend.app.live_sync import notify_live
 from backend.app.routes.batch_routes import bad_item_counts
@@ -47,6 +48,11 @@ def submit_operator_inspection(
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == batch.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+
+    lot_claim.ensure_free(db, batch, current_user)  # only the operator who has the sheet in progress can submit it
+
+    # Daily lot quota: submitting is working on the lot (see quota.ensure_can_work).
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
     # 1. Upsert submitted cells
     for c in payload.cells:

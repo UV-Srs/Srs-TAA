@@ -193,6 +193,16 @@ docker rm -f taa-test-pg
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Login session length (24 h) |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Server bind address (environment variables read by `run.py`) |
+| `APP_ENV` | `development` | `production` makes the app refuse to start with a weak `SECRET_KEY` and turns the API docs off |
+| `TRUSTED_PROXIES` | – | Addresses of your reverse proxy (comma list). `X-Forwarded-For` is believed only from these |
+| `CORS_ORIGINS` | – | Other websites allowed to call the API (comma list). Empty = same site only |
+| `ENABLE_DOCS` | `false` in production | `true` shows `/docs` and `/openapi.json` |
+| `RATE_LIMIT_MODE` | `log` | `log` records over-limit requests; `enforce` blocks them with HTTP 429 |
+| `RATE_LIMIT_IP_PER_MIN` | `3000` | Ceiling for one address (an office sharing one IP needs it high) |
+| `MAX_UPLOAD_MB` / `MAX_BODY_KB` | `10` / `1024` | Largest photo / largest ordinary request body |
+| `UPLOAD_URL_TTL_SECONDS` | `600` | How long a photo link stays valid |
+| `WS_MAX_CONNECTIONS_PER_USER` | `5` | Live-update connections per user |
+| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `2` / `2` | Different lots an operator or supervisor may open per day / an admin may create per day |
 
 **Using PostgreSQL locally:** create the database first, then set `DB_TYPE=postgresql` and the `DB_*` values.
 
@@ -205,6 +215,26 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
 > **Already have a database with data?** Do not run `alembic upgrade head` on it. Follow *Adopting an existing database* in Section 6 first. The app refuses to start on an unmarked database.
 
 ---
+
+## Production security
+
+The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx.conf.example`) and set:
+
+1. `APP_ENV=production` and a random `SECRET_KEY` of 32+ characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). The app will not start otherwise.
+2. `TRUSTED_PROXIES` to the proxy's address, so the real client address is used for limits and the audit log. Start the app with `python run.py` (the Docker image does); if you run `uvicorn` yourself add `--no-proxy-headers`, otherwise uvicorn believes `X-Forwarded-For` from 127.0.0.1 on its own.
+3. `CORS_ORIGINS` only if another website must call the API.
+4. Remove the demo accounts and the Quick Fill buttons (`seed_data.py`, `LoginPage.tsx`) and change every default password.
+
+**What is enforced**
+- Every `/api` route needs a login token except `POST /api/auth/login`. `backend/tests/test_security.py` fails if a new route is added without one.
+- Sign-in lockout: 5 wrong passwords in 15 minutes locks that username from that address for 1, then 5, then 15 minutes; 20 failures from one address locks it. Always enforced. An admin can clear all lockouts with `POST /api/admin/security/reset-login-lockouts`, or restart the app.
+- Per-user rate limits by route group (scan, saving readings, submit/sign, uploads, exports, admin changes, general reads), and a per-address limit for visitors without a login. Over the limit: HTTP 429 with `Retry-After`. Each one is recorded as `RATE_LIMITED` in the audit log.
+- Photos: images only (JPG/PNG/WebP, checked by content), 10 MB maximum, and read back only through short-lived signed links.
+- Live-update connections: 5 per user.
+
+**Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit in `backend/app/ratelimit.py` (`GROUPS`), then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
+
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (2) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (2) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/2" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 

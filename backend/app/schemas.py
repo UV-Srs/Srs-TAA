@@ -336,6 +336,13 @@ class AttachmentResponse(BaseModel):
     file_name: Optional[str] = None
     uploaded_at: Optional[datetime] = None
 
+    @field_validator("file_path")
+    @classmethod
+    def _signed_link(cls, v: str) -> str:
+        # The browser gets a short-lived signed link; the database keeps the plain path.
+        from backend.app.upload_security import sign_upload_url
+        return sign_upload_url(v) or v
+
     class Config:
         from_attributes = True
 
