@@ -55,17 +55,6 @@ Srs-TAA/
 ```
 
 ---
-
-## 2. Default Accounts
-
-Seeded automatically on first start.
-
-| Role | Username | Password | Person | Capabilities |
-|---|---|---|---|---|
-| **Admin** | `yuvraj` | `uv@123` | Yuvraj Singh | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
-| **Supervisor** | `rohit sharma` | `rohit@123` | Rohit Kumar Sharma | Lot review, batch approval, quarantine hold, spot checks, supervisor PDF report |
-| **Operator** | `santosh` | `santosh@123` | Santosh | TFT QR scanning, full-sheet completion, tolerance validation, photo evidence capture, approve/reject |
-
 > Change these passwords before deploying to a shared or production environment.
 
 ---
