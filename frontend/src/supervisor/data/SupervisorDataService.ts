@@ -12,6 +12,8 @@ export interface SupervisorDataService {
   getWorkspace(): Promise<Workspace>;
   /** Prototype ACT.svopen: lock a reviewable lot to me, or open a completed one read-only. */
   openLot(lotId: number): Promise<OpenLotResult>;
+  /** True when this code is a sheet (template) the admin has not created a batch for yet. */
+  batchNotCreated(code: string): Promise<boolean>;
   /** Prototype ACT.svdec: decision for one bad item (column key). */
   setDisposition(lotId: number, columnKey: string, disposition: Disposition | null): Promise<void>;
   /** Prototype keypad: one dimension reading; null clears it. */
@@ -23,7 +25,7 @@ export interface SupervisorDataService {
   /** Prototype ACT.svspot / svspotf / svspotdel: spot check of one good item (column key); null removes it. */
   setSpot(lotId: number, columnKey: string, spot: SpotCheck | null): Promise<void>;
   /** The supervisor's Yes/No answers for one item, saved on every tap (ng = checks answered No). */
-  saveItem(lotId: number, columnKey: string, ng: string[]): Promise<ItemAnswer>;
+  saveItem(lotId: number, columnKey: string, ng: string[], remarks?: Record<string, string>): Promise<ItemAnswer>;
   /** A dimension reading the supervisor measured on a spot-checked item; null clears it. */
   setSpotReading(lotId: number, columnKey: string, paramId: string, value: number | null): Promise<void>;
   /** Prototype #svcomment: supervisor comments for the report. */

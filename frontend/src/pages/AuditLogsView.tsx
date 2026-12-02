@@ -12,12 +12,8 @@ const ROLES: { id: string; label: string }[] = [
   { id: 'operator', label: 'Operator' },
 ];
 
-const fmtTime = (iso?: string | null) =>
-  iso
-    ? new Date(iso + (iso.endsWith('Z') ? '' : 'Z')).toLocaleString('en-GB', {
-        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
-      })
-    : '—';
+import { fmtDateTimeIST } from '../lib/time';
+const fmtTime = fmtDateTimeIST;
 
 const rolePill = (role?: string | null) => {
   const r = (role || '').toLowerCase();

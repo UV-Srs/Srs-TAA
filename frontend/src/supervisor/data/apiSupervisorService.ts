@@ -1,4 +1,4 @@
-import { apiRequest, downloadAuthenticatedFile } from '../../api';
+import { apiRequest, downloadAuthenticatedFile, notifyQuotaChanged } from '../../api';
 import type { SupervisorDataService } from './SupervisorDataService';
 import type { ItemAnswer, OpenLotResult, PersonRef, ProtoStatus, Workspace } from './types';
 
@@ -16,6 +16,17 @@ export const apiSupervisorService: SupervisorDataService = {
     return apiRequest<Workspace>('/api/supervisor/workspace');
   },
 
+  async batchNotCreated(code: string): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/qr/resolve/${encodeURIComponent(code)}`, { headers: getAuthHeader() });
+      if (res.status !== 404) return false;
+      const body = await res.json().catch(() => ({}));
+      return body?.detail?.code === 'BATCH_NOT_CREATED';
+    } catch {
+      return false;
+    }
+  },
+
   async openLot(lotId: number): Promise<OpenLotResult> {
     // Uses fetch directly (not apiRequest) to read the 409/422 bodies.
     const res = await fetch(`/api/supervisor/lots/${lotId}/open`, {
@@ -23,7 +34,7 @@ export const apiSupervisorService: SupervisorDataService = {
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok) return { ok: true, view: body.view };
+    if (res.ok) { notifyQuotaChanged(); return { ok: true, view: body.view }; }
     const detail = body?.detail ?? {};
     if (res.status === 409 && detail.lockBy) return { ok: false, reason: 'locked', lockBy: detail.lockBy as PersonRef };
     if (res.status === 404) return { ok: false, reason: 'not_found', message: 'Lot not found.' };
@@ -51,10 +62,10 @@ export const apiSupervisorService: SupervisorDataService = {
     return put(`/api/supervisor/lots/${lotId}/spot/${encodeURIComponent(columnKey)}`, spot ?? { r: null, ng: [] });
   },
 
-  async saveItem(lotId, columnKey, ng) {
+  async saveItem(lotId, columnKey, ng, remarks) {
     const res = await apiRequest<ItemAnswer>(
       `/api/supervisor/lots/${lotId}/items/${encodeURIComponent(columnKey)}`,
-      { method: 'PUT', body: JSON.stringify({ ng }) },
+      { method: 'PUT', body: JSON.stringify(remarks === undefined ? { ng } : { ng, remarks }) },
     );
     return { ng: res.ng };
   },

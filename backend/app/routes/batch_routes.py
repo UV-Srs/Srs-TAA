@@ -16,10 +16,12 @@ from backend.app.schemas import (
     HoldReleaseRequest
 )
 from backend.app.auth import get_current_user, require_any_authenticated
-from backend.app.config import UPLOAD_DIR
+from backend.app.config import UPLOAD_DIR, MAX_UPLOAD_MB
+from backend.app.upload_security import detect_image_type, sign_upload_url
 from backend.app.notifications import check_overdue_holds, send_notification
 from backend.app.audit import log_audit
 from backend.app.live_sync import notify_live
+from backend.app import quota, lot_claim
 
 router = APIRouter(prefix="/api/batches", tags=["Batches & Cells"])
 
@@ -134,6 +136,7 @@ def get_batch_detail(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    lot_claim.ensure_free(db, batch, current_user)  # another operator has it in progress
 
     cells = db.query(BatchCellResponse).filter(BatchCellResponse.batch_id == batch_id).all()
     resp = format_batch_response(batch)
@@ -155,6 +158,15 @@ def open_batch_workflow(
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
 
+    # Another operator already has this sheet in progress: refuse before anything (even a quota slot) is used.
+    lot_claim.ensure_free(db, batch, current_user)
+
+    # Daily lot quota: the first time an operator or supervisor opens a lot today uses one of their slots.
+    # Opening it again today is free, and so is viewing a finished lot.
+    if not (current_user.role == "supervisor" and batch.status in ("APPROVED", "REJECTED")):
+        if quota.consume(db, current_user, quota.action_for(current_user), batch):
+            db.commit()  # keep the used slot even when opening changes nothing else
+
     changed = False
     # Record which operator scanned the lot, so it shows in that operator's recent lots
     # before it is submitted. The first operator to scan it keeps it.
@@ -163,6 +175,7 @@ def open_batch_workflow(
         changed = True
     if current_user.role == "operator" and batch.status in ["CREATED_PENDING_OPERATOR", "pending"]:
         batch.status = "OPERATOR_IN_PROGRESS"
+        lot_claim.claim(batch, current_user)  # the operator who starts the sheet owns it until they submit
         changed = True
         log_audit(
             db=db, user_id=current_user.user_id, role=current_user.role,
@@ -231,6 +244,12 @@ def update_cell_response(
             detail="Forbidden: Operator must submit the inspection before supervisor fields can be filled."
         )
 
+    lot_claim.ensure_free(db, batch, current_user)  # another operator has this sheet in progress
+
+    # Daily lot quota: saving a reading is working on the lot, so a lot the user never opened takes a slot
+    # (or is refused when none are left). A lot they already opened is not charged again.
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
+
     is_spec = True
     if payload.cell_value is not None and str(payload.cell_value).strip() != "":
         val_str = str(payload.cell_value).strip()
@@ -276,6 +295,7 @@ def update_cell_response(
     # Auto-progress to IN_PROGRESS if pending
     if batch.status in ["CREATED_PENDING_OPERATOR", "pending"]:
         batch.status = "OPERATOR_IN_PROGRESS"
+        lot_claim.claim(batch, current_user)
     if current_user.role == "operator" and batch.prepared_by is None:
         batch.prepared_by = current_user.user_id
 
@@ -425,12 +445,23 @@ async def upload_attachment(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    if capture_source not in ("TFT_CAMERA", "FILE_UPLOAD"):
+        raise HTTPException(status_code=422, detail="capture_source must be TFT_CAMERA or FILE_UPLOAD")
+    lot_claim.ensure_free(db, batch, current_user)
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
-    ext = os.path.splitext(file.filename)[1] or ".jpg"
-    unique_filename = f"batch_{batch_id}_{uuid.uuid4().hex[:10]}{ext}"
+    # Read at most MAX_UPLOAD_MB (+1 byte to notice an oversized file) and accept images only, judged by
+    # the file's real content, not its name.
+    limit = MAX_UPLOAD_MB * 1024 * 1024
+    contents = await file.read(limit + 1)
+    if len(contents) > limit:
+        raise HTTPException(status_code=413, detail=f"File is too large. The limit is {MAX_UPLOAD_MB} MB.")
+    kind = detect_image_type(contents)
+    if kind is None:
+        raise HTTPException(status_code=415, detail="Only JPG, PNG or WebP images can be uploaded.")
+
+    unique_filename = f"batch_{batch_id}_{uuid.uuid4().hex[:10]}.{kind}"
     target_path = os.path.join(UPLOAD_DIR, unique_filename)
-
-    contents = await file.read()
     with open(target_path, "wb") as f:
         f.write(contents)
 
@@ -441,7 +472,7 @@ async def upload_attachment(
         uploaded_by=current_user.user_id,
         capture_source=capture_source,
         file_path=rel_path,
-        file_name=file.filename
+        file_name=(file.filename or "")[:255] or None
     )
     db.add(attachment)
 
@@ -461,7 +492,7 @@ async def upload_attachment(
     return {
         "status": "success",
         "attachment_id": attachment.attachment_id,
-        "file_path": attachment.file_path,
+        "file_path": sign_upload_url(attachment.file_path),
         "file_name": attachment.file_name,
         "capture_source": attachment.capture_source
     }

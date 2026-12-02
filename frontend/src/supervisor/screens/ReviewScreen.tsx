@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { DimensionParam, Lot, Workspace } from '../data';
+import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
-  ITEM_FILTERS, SV_TAG, checkValue, dimValue, effAns, fmt, itemDecision, nItems, nSamples, paramsOf, sampleChecks,
+  ITEM_FILTERS, SV_TAG, checkNeedsRemark, checkRemarkOf, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkCheckIds, sampleChecks,
   sampleParams, spotDimValue, spotMissing, spotUsesSample, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
@@ -44,13 +44,14 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   // ---------------- sidebar ----------------
 
   const [jump, setJump] = useState('');
+  const [editKey, setEditKey] = useState<string | null>(null);   // the remark box being edited (lot:item:check)
   const goJump = () => { if (!c.jumpgo(jump)) setJump(''); };
 
   const visible = svVisibleItems(ws, L, c.svFilt);
   const rows = visible.length ? visible.map((k) => {
     const q = L.parts[k] ?? null;
     const sk = svStatusItem(L, k);
-    const tag: [string, string] | undefined = sk === 'spot' && spotMissing(ws, L, k) > 0 ? ['warn', 'Measure'] : SV_TAG[sk];
+    const tag: [string, string] | undefined = SV_TAG[sk];
     return (
       <li key={k} className={`irow ${k === i ? 'now' : q && q.r === 'NG' ? 'bad' : q ? 'good' : ''}`}>
         <button className="ilabel" onClick={() => c.svitem(k)}>
@@ -66,8 +67,8 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     );
   }) : <li className="sub" style={{ padding: '16px 8px' }}>No items with this status.</li>;
 
-  const tot = pr.bad + NS + NSP;
-  const dn = pr.dec + Math.min(pr.samp, NS) + Math.min(pr.spot, NSP);
+  const tot = N;
+  const dn = Math.min(pr.samp, NS);
   const side = (
     <aside className="side opside">
       <div className="sub">Review progress</div>
@@ -75,7 +76,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
       <div className="progress"><i style={{ width: `${tot ? (dn / tot) * 100 : 100}%` }}></i></div>
       <div className="counts">
         <span className={`pill ${pr.dec === pr.bad ? 'ok' : 'ng'}`}>{pr.dec}/{pr.bad} decided</span>
-        <span className={`pill ${pr.spot >= NSP ? 'ok' : 'neutral'}`} title="Spot checks with every dimension measured">{Math.min(pr.spot, NSP)}/{NSP} spot</span>
         {NS > 0 && <span className={`pill ${pr.samp >= NS ? 'ok' : 'neutral'}`}>{Math.min(pr.samp, NS)}/{NS} measured</span>}
       </div>
       <div className="jump">
@@ -108,9 +108,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     todo: rejGood ? `${foundBad}Decide it below.` : 'The operator marked this item bad. Decide it.',
     rejected: `${foundBad}Rejected by you.`,
     hold: `${foundBad}Kept on hold by you.`,
-    spot: spotLeft
-      ? `Spot checked by you. Enter every dimension reading (${spotLeft} still to do).`
-      : 'Spot checked by you. All dimensions measured.',
+    spot: 'Spot checked by you.',
     approved: `${foundBad}Approved by you.`,
     none: p ? `The operator marked this item ${isBad ? 'bad' : 'good'}.` : 'Not checked by the operator.',
   };
@@ -127,12 +125,12 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             onClick={c.svspot3}
             aria-pressed={!!spot}
             disabled={rejGood && !spot}
-            title={rejGood ? 'An item you rejected can’t be a spot check' : undefined}
+            title={rejGood ? 'An item you rejected cannot be a spot check' : undefined}
           >
             {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
           </button>
           <span className="sub spotnote">
-            {rejGood ? 'Rejected items can’t be spot checks' : <><span className="spotstar">★</span> spot check needs every dimension</>}
+            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> optional. If you mark none, 3 are picked for you at Save</>}
           </span>
         </div>
       )}
@@ -145,11 +143,18 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const saved = effAns(L, i);
   const ans: Record<string, 'Y' | 'N'> = Object.fromEntries(ITEMS.map((x) => [x.id, saved.has(x.id) ? 'N' : 'Y']));
 
+  // Cards that need a remark: a check the supervisor changed (either way), or one still No on a Conditionally OK item.
+  const remarkIds = remarkCheckIds(L, i);
   const cards = ITEMS.map((x, n) => {
     const no = ans[x.id] === 'N';
     const changed = !!p && no !== opNg.has(x.id);
+    // The box stays open while it is empty, too short, or being typed in; once saved it folds into a short note.
+    const ekey = `${L.id}:${i}:${x.id}`;
+    const needsBox = !!p && remarkIds.has(x.id);
+    const boxOpen = needsBox && (checkNeedsRemark(L, i, x.id) || editKey === ekey);
+    const note = needsBox && !boxOpen ? checkRemarkOf(L, i, x.id).trim() : '';
     return (
-      <div key={x.id} className={`fcard yn ${!p ? '' : no ? 'bad' : 'good'} ${changed ? 'chg' : ''}`}>
+      <div key={x.id} className={`fcard yn ${!p ? '' : no ? 'bad' : 'good'} ${changed ? 'chg' : ''} ${boxOpen ? 'wide' : ''}`}>
         <span className="fn">{n + 1}</span>
         <span className="fb">
           <b>{x.t}</b>
@@ -158,6 +163,12 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             {x.method}
             {changed && <>{x.method ? ' · ' : ''}<em>Operator: {opNg.has(x.id) ? 'No' : 'Yes'}, changed by supervisor</em></>}
           </small>
+          {note && (
+            <span className="cardnote">
+              <b>Remark:</b> <span className="cardnote-t" title={note}>{note}</span>
+              <button type="button" className="linkbtn" onClick={() => setEditKey(ekey)}>Edit</button>
+            </span>
+          )}
         </span>
         {p ? (
           <span className="ynb ynb2">
@@ -165,6 +176,27 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <button className={`nb2 ${no ? 'on' : ''}`} onClick={() => c.svans(x.id, 'N')} aria-label={`${x.t}: no`} aria-pressed={no}>✕</button>
           </span>
         ) : <span className="roic" aria-label="Not checked">—</span>}
+        {boxOpen && (
+          <div className="cardwhy">
+            <label htmlFor={`svwhy-${x.id}`}>
+              {no ? 'Why did you mark this Not OK?' : 'Why did you approve this?'}
+            </label>
+            <textarea
+              id={`svwhy-${x.id}`}
+              value={checkRemarkOf(L, i, x.id)}
+              onChange={(e) => c.setCheckRemark(i, x.id, e.target.value)}
+              onFocus={() => setEditKey(ekey)}
+              onBlur={() => { if (!checkNeedsRemark(L, i, x.id)) setEditKey(null); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+              autoFocus
+              rows={2}
+              maxLength={1000}
+              placeholder={`Write the reason (required, at least ${MIN_REMARK_LEN} characters)`}
+              aria-invalid={checkNeedsRemark(L, i, x.id)}
+            />
+            {checkNeedsRemark(L, i, x.id) && <span className="err">Required: at least {MIN_REMARK_LEN} characters. The lot can't be saved without it.</span>}
+          </div>
+        )}
       </div>
     );
   });
@@ -179,10 +211,13 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <b>Your decision</b> for this bad item. Changes to the checks above are saved automatically.
       </span>
       <div className="decrow">
-        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Approve</button>
+        <button className={`btn big ${disp === 'Approved' ? 'primary' : ''}`} aria-pressed={disp === 'Approved'} onClick={() => c.svdecide('Approved')}>✓ Conditionally OK</button>
         <button className={`btn big ${disp === 'On hold' ? 'warn' : ''}`} aria-pressed={disp === 'On hold'} onClick={() => c.svdecide('On hold')}>‖ On hold</button>
         <button className={`btn big ${disp === 'Rejected' ? 'danger' : ''}`} aria-pressed={disp === 'Rejected'} onClick={() => c.svdecide('Rejected')}>✕ Reject</button>
       </div>
+      {needsRemark(L, i) && (
+        <p className="sub err" role="alert">Write a remark on each changed check above. The lot can't be saved without them.</p>
+      )}
     </div>
   );
   const goodNote = p && !needsDecision && (
@@ -195,14 +230,17 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
 
   const isSample = i < NS;
   const tiles: DimensionParam[] = isSample ? sampleParams(ws, L, i) : PARAMS;
-  const spotSec = !!spot && PARAMS.length > 0 && (
+  // Your own dimensions are typed in the sample section below; a spot check can also take readings for the operator's.
+  const spotParams = PARAMS.filter((d) => !d.editable);
+  const spotSec = !!spot && spotParams.length > 0 && (
     <>
       <div className="fsec">
-        Spot check dimensions, item {i + 1}
-        <span className="fsec-sub">required: {PARAMS.length - spotLeft} of {PARAMS.length} measured</span>
+        Spot check readings of the operator's dimensions, item {i + 1}
+        <span className="fsec-sub">optional</span>
       </div>
       <div className="dtiles six">
-        {PARAMS.map((d, pi) => {
+        {spotParams.map((d) => {
+          const pi = PARAMS.indexOf(d);
           const sampleV = i < d.samples.length ? dimValue(L, d, i) : null;
           // A sample reading entered by the operator stays theirs; anything else the supervisor types.
           const canEdit = spotUsesSample(d, i) || sampleV == null;
@@ -219,11 +257,10 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           );
         })}
       </div>
-      <p className="sub" style={{ margin: '6px 0 0' }}>A spot check counts once every dimension is measured on this item.</p>
     </>
   );
   const checksHere = isSample ? sampleChecks(ws, L, i) : [];
-  const hasSec = !spot && NS > 0 && (PARAMS.length > 0 || (tpl?.supChecks ?? []).length > 0);
+  const hasSec = NS > 0 && (PARAMS.length > 0 || (tpl?.supChecks ?? []).length > 0);
   const dims = hasSec && (
     <>
       <div className="fsec">
@@ -283,7 +320,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const toMeasure = NS - pr.samp;
   const toSpot = NSP - pr.spot;
   if (toDecide > 0) todo.push(`${toDecide} bad item${toDecide > 1 ? 's' : ''} to decide`);
-  if (toMeasure > 0) todo.push(`${toMeasure} item${toMeasure > 1 ? 's' : ''} to measure`);
   if (toSpot > 0) {
     const open = pr.spotMarked - pr.spot;
     todo.push(open > 0
@@ -310,7 +346,6 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           {actions}
           {goodNote}
           {spotSec}
-          {spot && isSample && sampleChecks(ws, L, i).length > 0 && <SampleChecks ws={ws} c={c} lot={L} i={i} />}
           {dims}
           <div className="grow"></div>
           <div className="actionbar">

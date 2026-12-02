@@ -10,7 +10,7 @@ Built from the supervisor workspace data (serialize_lot / serialize_template), s
 shows exactly what the supervisor sees, including review state not stored in the checksheet.
 """
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from reportlab.lib import colors
@@ -57,8 +57,12 @@ DEC_COLOR = {"Approved": OK_C, "On hold": WARN_C, "Rejected": NG_C}
 MARK = 6.5
 
 
+# Same fixed IST offset the other exports use, so the PDF does not depend on the server's clock zone.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def _time(iso: Optional[str]) -> str:
-    """Stored times are UTC ISO strings; show them in the server's local time, like the screen."""
+    """Stored times are UTC ISO strings; show them in IST, like the screen."""
     if not iso:
         return ""
     try:
@@ -67,7 +71,7 @@ def _time(iso: Optional[str]) -> str:
         return iso
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone().strftime("%d %b %Y, %I:%M %p").lstrip("0")
+    return dt.astimezone(IST).strftime("%d %b %Y, %I:%M %p").lstrip("0")
 
 
 def _fmt(v: Optional[float]) -> str:
@@ -107,6 +111,41 @@ def _pill(text: str, color, bg) -> Table:
 
 
 DEC_PILL = {"Approved": (OK_C, OK_BG), "On hold": (WARN_C, WARN_BG), "Rejected": (NG_C, NG_BG)}
+# The stored decision stays "Approved"; on a bad item it reads as Conditionally OK, with the supervisor's reason.
+DEC_LABEL = {"Approved": "Conditionally OK"}
+
+
+def _changes_table(lot: dict, parts: list, title_of: dict, width: float) -> List[Any]:
+    """Every check the supervisor changed from the operator's answer: item, check, both answers, the item's
+    decision and the supervisor's remark. Empty when nothing was changed."""
+    svd = lot.get("svd") or {}
+    remarks = lot.get("cRemarks") or {}
+    rows = []
+    for k, p in enumerate(parts):
+        if not p:
+            continue
+        op_ng = [n["id"] for n in p.get("ng", [])] if p.get("r") == "NG" else []
+        sup_ng = (svd.get(str(k)) or {}).get("ng", op_ng) if str(k) in svd else op_ng
+        d = p.get("disp") if p.get("r") == "NG" else (svd.get(str(k)) or {}).get("d")
+        for cid in sorted(set(op_ng) ^ set(sup_ng), key=lambda x: (len(str(x)), str(x))):
+            was_no = cid in op_ng
+            rows.append([
+                Paragraph(f"<b>{k + 1}</b>", S_TXT), Paragraph(esc(title_of.get(cid, cid)), S_TXT),
+                Paragraph(f'<font color="{(NG_C if was_no else OK_C).hexval()}"><b>{"Not OK" if was_no else "OK"}</b></font>', S_TXT),
+                Paragraph(f'<font color="{(OK_C if was_no else NG_C).hexval()}"><b>{"OK" if was_no else "Not OK"}</b></font>', S_TXT),
+                Paragraph(esc(DEC_LABEL.get(d, d) if d else "Not decided"), S_TXT),
+                Paragraph(esc((remarks.get(str(k)) or {}).get(cid) or "—"), S_SMALL),
+            ])
+    if not rows:
+        return []
+    head = [Paragraph(h, S_TH) for h in ("ITEM", "CHECK", "OPERATOR", "SUPERVISOR", "ITEM DECISION", "REMARK")]
+    t = Table([head] + rows, colWidths=[14 * mm, width * 0.22, 20 * mm, 22 * mm, 30 * mm,
+                                        width - 14 * mm - width * 0.22 - 20 * mm - 22 * mm - 30 * mm],
+              repeatRows=1, hAlign="LEFT")
+    t.setStyle(_base_style())
+    return _section(f"Checks changed by the supervisor ({len(rows)})") + [t]
+
+
 EFFECT = {"Approved": "Changed to good", "Rejected": "Confirmed bad", "On hold": "Held for later decision"}
 
 
@@ -140,11 +179,12 @@ def _review_changes(lot, parts, bad, spots, spot, title_of, oos, sup_name, width
             names = ", ".join(title_of.get(n["id"], n["id"]) for n in q["ng"])
             rows.append([Paragraph(f"<b>Item {k + 1}</b>", S_TXT),
                          Paragraph(f'<font color="{NG_C.hexval()}"><b>Bad</b></font>  {esc(names)}', S_TXT),
-                         _pill(d, *DEC_PILL[d]) if d in DEC_PILL else Paragraph("Not decided", S_SMALL),
+                         _pill(DEC_LABEL.get(d, d), *DEC_PILL[d]) if d in DEC_PILL else Paragraph("Not decided", S_SMALL),
                          Paragraph(esc(EFFECT.get(d, "")), S_SMALL)])
         t = Table(rows, colWidths=cols, repeatRows=1, hAlign="LEFT")
         t.setStyle(_base_style())
         out += label("Items the operator marked bad") + [t]
+    out += _changes_table(lot, parts, title_of, width)
     if spots:
         rows = [[Paragraph(h, S_TH) for h in ("ITEM", "OPERATOR RESULT", "SUPERVISOR RESULT", "EFFECT")]]
         for k in spots:
@@ -211,6 +251,19 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
         if d in cnt:
             cnt[d] += 1
     n_samples = max([len(p["samples"]) for p in params] + [len(c["samples"]) for c in sup_checks] + [0])
+    # Sample columns shown: the template's own, plus any other item the supervisor measured (any item can be).
+    shown_set = set(range(n_samples))
+    for p in params:
+        if p.get("editable"):
+            shown_set |= {j for j, v in enumerate(dims.get(p["id"]) or []) if v is not None}
+    for c in sup_checks:
+        shown_set |= {j for j, v in enumerate(sup_res.get(c["id"]) or []) if v is not None}
+    shown = sorted(shown_set)
+    last_col = (shown[-1] + 1) if shown else 0
+
+    def covers(p: Dict[str, Any], k: int) -> bool:
+        """Item k has a sample reading cell for dimension p (the supervisor's dimensions cover every item)."""
+        return k < len(p["samples"]) or bool(p.get("editable") and k < len(dims.get(p["id"]) or []))
     readings = [(p, j, v) for p in params for j, v in enumerate(dims.get(p["id"]) or [])]
     filled = sum(1 for _, _, v in readings if v is not None)
     oos = [(p, j, v) for p, j, v in readings if reading_status_values(p.get("min"), p.get("max"), v) == "bad"]
@@ -240,16 +293,16 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     for p in params:
         if p.get("editable"):
             vals = dims.get(p["id"]) or []
-            sup_vals += [vals[j] if j < len(vals) else None for j in range(len(p["samples"]))]
+            sup_vals += [vals[j] if j < len(vals) else None for j in shown]
     for c in sup_checks:
         vals = sup_res.get(c["id"]) or []
-        sup_vals += [vals[j] if j < len(vals) else None for j in range(len(c["samples"]))]
+        sup_vals += [vals[j] if j < len(vals) else None for j in shown]
     for k in spots:
         if sup_rejected(k):
             continue
         for p in params:
             sv = (dims.get(p["id"]) or [])
-            from_sample = k < len(p["samples"]) and (p.get("editable") or (k < len(sv) and sv[k] is not None))
+            from_sample = covers(p, k) and (p.get("editable") or (k < len(sv) and sv[k] is not None))
             if not from_sample:
                 v = ((spot.get(str(k)) or {}).get("dims") or {}).get(p["id"])
                 sup_vals.append(v)
@@ -302,54 +355,55 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     def samples_table(plist: List[Dict[str, Any]], checks: List[Dict[str, Any]]) -> Table:
         """One sample table: the given dimensions, then the given supervisor checks."""
         head = [Paragraph("DIMENSION" if plist else "CHECK", S_TH), Paragraph("SPEC", S_TH)] + \
-               [Paragraph(str(j + 1), S_THC) for j in range(n_samples)] + [Paragraph("RESULT", S_TH)]
+               [Paragraph(str(j + 1), S_THC) for j in shown] + [Paragraph("RESULT", S_TH)]
         rows, style = [head], []
         for p in plist:
-            vals = (dims.get(p["id"]) or []) + [None] * n_samples
+            vals = (dims.get(p["id"]) or []) + [None] * last_col
             row = [Paragraph(f"<b>{esc(p['t'])}</b>", S_TXT), Paragraph(esc(p.get("spec")), S_SMALL)]
-            for j in range(n_samples):
-                v = vals[j] if j < len(p["samples"]) else None
+            for ci, j in enumerate(shown):
+                v = vals[j] if covers(p, j) else None
                 s = reading_status_values(p.get("min"), p.get("max"), v)
                 row.append(Paragraph(_fmt(v), S_C_NG if s == "bad" else S_C_WARN if s == "warn" else S_C))
                 if s == "bad":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), NG_BG))
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), NG_BG))
                 elif s == "warn":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), WARN_BG))
-            own = vals[:len(p["samples"])]
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), WARN_BG))
+            own = [vals[j] for j in shown if covers(p, j)]
             st = [reading_status_values(p.get("min"), p.get("max"), v) for v in own]
             got = sum(1 for v in own if v is not None)
             res = "Out of spec" if "bad" in st else f"{got}/{len(own)}" if got < len(own) else "Near limit" if "warn" in st else "OK"
             row.append(Paragraph(esc(res), S_C_NG if res == "Out of spec" else S_TXT))
             rows.append(row)
         if checks and plist:
-            rows.append([Paragraph("SUPERVISOR CHECKS", S_TH)] + [""] * (n_samples + 2))
+            rows.append([Paragraph("SUPERVISOR CHECKS", S_TH)] + [""] * (len(shown) + 2))
             style += [("SPAN", (0, len(rows) - 1), (-1, len(rows) - 1)), ("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), SURFACE2)]
         for c in checks:
             vals = sup_res.get(c["id"]) or []
             row = [Paragraph(f"<b>{esc(c['t'])}</b>", S_TXT), Paragraph(esc(c.get("desc")), S_SMALL)]
-            for j in range(n_samples):
+            for ci, j in enumerate(shown):
                 v = vals[j] if j < len(vals) else None
                 row.append(Mark("tick", MARK, OK_C) if v == "OK" else Mark("cross", MARK, NG_C) if v == "NG" else "")
                 if v == "NG":
-                    style.append(("BACKGROUND", (2 + j, len(rows)), (2 + j, len(rows)), NG_BG))
+                    style.append(("BACKGROUND", (2 + ci, len(rows)), (2 + ci, len(rows)), NG_BG))
+            vals = [vals[j] if j < len(vals) else None for j in shown]
             got = sum(1 for v in vals if v is not None)
             res = "Bad" if "NG" in vals else f"{got}/{len(vals)}" if got < len(vals) else "OK"
             row.append(Paragraph(esc(res), S_C_NG if res == "Bad" else S_TXT))
             rows.append(row)
-        sample_w = min(14 * mm, (width - 140 * mm) / n_samples)
-        tbl = Table(rows, colWidths=[60 * mm, 50 * mm] + [sample_w] * n_samples + [24 * mm], repeatRows=1, hAlign="LEFT")
+        sample_w = min(14 * mm, (width - 140 * mm) / max(len(shown), 1))
+        tbl = Table(rows, colWidths=[60 * mm, 50 * mm] + [sample_w] * len(shown) + [24 * mm], repeatRows=1, hAlign="LEFT")
         tbl.setStyle(_base_style(style))
         return tbl
 
     def methods_of(plist: List[Dict[str, Any]]) -> str:
         return " / ".join(sorted({p.get("method") for p in plist if p.get("method")}))
 
-    if n_samples:
+    if shown:
         child = [p for p in params if "child" in (p.get("grp") or "").lower()]
         main = [p for p in params if p not in child]
         if not child:
             # One table.
-            story += _section(f"{'Dimension check' if params else 'Supervisor checks'}, samples (items 1 – {n_samples})",
+            story += _section(f"{'Dimension check' if params else 'Supervisor checks'}, samples (items 1 – {last_col})",
                               methods_of(params))
             story.append(samples_table(params, sup_checks))
         else:
@@ -361,11 +415,11 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
             else:
                 child_title = f"Child part dimensions{f': {child_name}' if child_name else ''}"
                 main_title = "Main part dimensions"
-            story += _section(f"{child_title}, samples (items 1 – {n_samples})", methods_of(child))
+            story += _section(f"{child_title}, samples (items 1 – {last_col})", methods_of(child))
             story.append(samples_table(child, []))
             if main or sup_checks:
                 story.append(Spacer(1, 2 * mm))
-                story += _section(f"{main_title if main else 'Supervisor checks'}, samples (items 1 – {n_samples})",
+                story += _section(f"{main_title if main else 'Supervisor checks'}, samples (items 1 – {last_col})",
                                   methods_of(main))
                 story.append(samples_table(main, sup_checks))
 
@@ -388,12 +442,13 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
             d = p.get("disp")
             rows.append([Paragraph(f"<b>Item {k + 1}</b>", S_TXT),
                          Paragraph(esc(", ".join(title_of.get(n["id"], n["id"]) for n in p["ng"])), S_TXT),
-                         Paragraph(f'<font color="{DEC_COLOR[d].hexval()}"><b>{esc(d)}</b></font>' if d else "—", S_TXT)])
+                         Paragraph(f'<font color="{DEC_COLOR[d].hexval()}"><b>{esc(DEC_LABEL.get(d, d))}</b></font>' if d else "—", S_TXT)])
         tbl = Table(rows, colWidths=[25 * mm, width - 75 * mm, 50 * mm], repeatRows=1, hAlign="LEFT")
         tbl.setStyle(_base_style(style))
         story.append(tbl)
     else:
         story.append(Paragraph("No bad items in this lot.", S_TXT))
+    story += _changes_table(lot, parts, title_of, width)
 
     # ---------------- spot checks ----------------
     story = blocks.setdefault("spot", [])

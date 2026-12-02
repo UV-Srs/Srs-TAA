@@ -18,11 +18,13 @@ const PAGE_SIZE = 10;
 // Number of items the operator marked bad (computed by the server from the saved results)
 const badCount = (b: InspectionBatch) => b.bad_item_count ?? 0;
 
+const IST = 'Asia/Kolkata';
 const isToday = (iso?: string | null) => {
   if (!iso) return false;
-  const d = new Date(iso);
-  const now = new Date();
-  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  const utc = iso.endsWith('Z') ? iso : iso + 'Z';
+  const dStr = new Date(utc).toLocaleDateString('en-CA', { timeZone: IST });
+  const nowStr = new Date().toLocaleDateString('en-CA', { timeZone: IST });
+  return dStr === nowStr;
 };
 
 const statusPill = (b: InspectionBatch): { label: string; cls: string } => {

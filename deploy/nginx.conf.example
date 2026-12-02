@@ -1,0 +1,75 @@
+# Example reverse proxy for AI-Smart Scan. Adjust server_name and the certificate paths, then include it
+# from nginx.conf. The app itself listens on 127.0.0.1:8020 (APP_PORT in docker-compose.yml).
+#
+# Set these in the app's environment so it trusts this proxy and nobody else:
+#   APP_ENV=production
+#   SECRET_KEY=<long random value>
+#   TRUSTED_PROXIES=127.0.0.1        # the address nginx connects from
+#   RATE_LIMIT_MODE=log              # watch RATE_LIMITED in the audit log for a week, then set to enforce
+
+# Per-address limits, applied before a request reaches Python.
+limit_req_zone  $binary_remote_addr zone=taa_login:10m rate=10r/m;
+limit_req_zone  $binary_remote_addr zone=taa_api:10m    rate=20r/s;
+limit_conn_zone $binary_remote_addr zone=taa_conn:10m;
+
+# Do not log query strings of the live-update socket (it carries the login token).
+map $request_uri $taa_log_uri {
+    ~^/ws/   "/ws/";
+    default  $request_uri;
+}
+log_format taa '$remote_addr [$time_local] "$request_method $taa_log_uri" $status $body_bytes_sent';
+
+upstream taa_app { server 127.0.0.1:8020; keepalive 16; }
+
+server {
+    listen 80;
+    server_name taa.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name taa.example.com;
+    access_log /var/log/nginx/taa.access.log taa;
+
+    ssl_certificate     /etc/ssl/taa/fullchain.pem;
+    ssl_certificate_key /etc/ssl/taa/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # A starting policy. Test it in the browser before keeping it; the camera is needed for scanning.
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; frame-ancestors 'none'" always;
+
+    client_max_body_size 10m;         # photo uploads; the app enforces the same limit
+    limit_conn taa_conn 50;
+
+    # Never let a client choose its own address: overwrite, do not append.
+    proxy_set_header X-Forwarded-For   $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Host              $host;
+    proxy_http_version 1.1;
+
+    location = /api/auth/login {
+        limit_req zone=taa_login burst=5 nodelay;
+        proxy_pass http://taa_app;
+    }
+
+    location /ws/ {
+        proxy_pass http://taa_app;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+    }
+
+    # The interactive API docs are not needed in production.
+    location ~ ^/(docs|redoc|openapi\.json)$ { return 404; }
+
+    location /api/ {
+        limit_req zone=taa_api burst=40 nodelay;
+        proxy_pass http://taa_app;
+    }
+
+    location / {
+        proxy_pass http://taa_app;
+    }
+}

@@ -11,9 +11,11 @@ from backend.app.database import get_db
 from backend.app.models import User, SheetTemplate, InspectionBatch
 from backend.app.schemas import QRResolveResponse
 from backend.app.auth import get_current_user
+from backend.app import quota, lot_claim
 from backend.app.qr_engine import generate_qr_base64, generate_barcode_base64
 from backend.app.live_sync import notify_live, notify_user
 from backend.app.config import UPLOAD_DIR
+from backend.app.supervisor_workspace import is_operator_item, is_visual, piece_count
 
 router = APIRouter(prefix="/api/qr", tags=["QR & Barcode Engine"])
 
@@ -195,6 +197,12 @@ def resolve_code(
         )
 
     if batch:
+        # Another operator already has this sheet in progress: say so at the scan.
+        lot_claim.ensure_free(db, batch, current_user)
+        # Tell the user now, at the scan, when they have no daily slot left for this lot (uses no slot itself).
+        # Finished lots a supervisor only views are not limited.
+        if not (current_user.role == "supervisor" and batch.status in ("APPROVED", "REJECTED")):
+            quota.check(db, current_user, quota.action_for(current_user), batch)
         target_sheet_id = batch.sheet_id
         # FR-021A: Rescan Read-Only Rule
         read_only = False
@@ -222,6 +230,10 @@ def resolve_code(
             }
         }
     else:
+        # A template exists but the admin has not created a batch (lot) for it yet: operators and supervisors
+        # cannot open the sheet until then. (Admins still get the template back, as before.)
+        if current_user.role in ("operator", "supervisor"):
+            raise _batch_not_created()
         return {
             "type": "TEMPLATE",
             "sheet_id": template.sheet_id,
@@ -235,6 +247,10 @@ def resolve_code(
                 "part_name": template.part_name
             }
         }
+
+def _batch_not_created() -> HTTPException:
+    return HTTPException(status_code=404, detail={"code": "BATCH_NOT_CREATED", "message": "Batch not created."})
+
 
 @router.post("/templates/{sheet_id}/start")
 def start_inspection_from_template(
@@ -254,17 +270,32 @@ def start_inspection_from_template(
         InspectionBatch.sheet_id == template.sheet_id
     ).order_by(InspectionBatch.created_at.desc()).first()
     if batch:
+        lot_claim.ensure_free(db, batch, current_user)
+        # Opening an existing lot: operators and supervisors use one daily slot (admins are not limited here).
+        quota.consume(db, current_user, quota.action_for(current_user), batch)
+        db.commit()
         return {"batch_id": batch.batch_id}
 
-    lot_number = f"PART-{template.part_no or template.sheet_id}"
+    # Only the admin creates batches. Until they have, an operator or supervisor cannot open this sheet.
+    if current_user.role != "admin":
+        raise _batch_not_created()
+
+    # The lot is named by the part number exactly as it was typed (no prefix).
+    lot_number = template.part_no or template.sheet_id
+    # Items in the lot = the pieces the template's operator checks cover, so the lists show a count.
+    operator_checks = [i for i in template.control_items if is_visual(i) and is_operator_item(i)]
     batch = InspectionBatch(
         sheet_id=template.sheet_id,
         lot_number=lot_number,
+        lot_quantity=piece_count(operator_checks, None) or None,
         product_name=template.part_name or template.document_title,
         status="CREATED_PENDING_OPERATOR",
         round=1,
     )
     db.add(batch)
+    db.flush()
+    # Creating the lot: an admin uses a daily creation slot; an operator or supervisor uses a daily open slot.
+    quota.consume(db, current_user, quota.action_for(current_user, creating=True) or quota.action_for(current_user), batch)
     db.commit()
     db.refresh(batch)
     notify_live("BATCH_CREATED", {"batch_id": batch.batch_id, "sheet_id": batch.sheet_id, "lot_number": batch.lot_number})
@@ -273,7 +304,8 @@ def start_inspection_from_template(
 @router.get("/codes/{sheet_id}")
 def get_template_codes(
     sheet_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == sheet_id).first()
     if not template:

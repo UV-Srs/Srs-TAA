@@ -48,20 +48,23 @@ def test_redact_hides_sensitive_keys_at_any_depth():
 # ── login events ──────────────────────────────────────────────────────────────────────────────────
 
 def test_login_is_recorded_with_name_and_address_and_no_password(client, admin):
-    client.post("/api/auth/login", json={"username": "operator", "password": "oper123"})
-    row = _audit(client, admin, action_type="USER_LOGIN", q="operator")["items"][0]
-    assert row["actor_username"] == "operator" and row["actor_name"]
+    client.post("/api/auth/login", json={"username": "santosh", "password": "santosh@123"})
+    row = _audit(client, admin, action_type="USER_LOGIN", q="santosh")["items"][0]
+    assert row["actor_username"] == "santosh" and row["actor_name"]
     assert row["ip_address"], "the caller's address is recorded"
-    assert "oper123" not in str(row)
+    assert "santosh@123" not in str(row)
 
 
 def test_failed_login_is_audited_without_the_password_and_alerts_admins_once(client, admin):
     name = _uniq("ghost")
-    for _ in range(6):
+    for _ in range(5):
         r = client.post("/api/auth/login", json={"username": name, "password": "super-secret-guess"})
         assert r.status_code == 401
+    # The 5th failure locks this username out: the 6th try is refused before it is checked or recorded.
+    locked = client.post("/api/auth/login", json={"username": name, "password": "super-secret-guess"})
+    assert locked.status_code == 429 and int(locked.headers["Retry-After"]) > 0
     rows = _audit(client, admin, action_type="LOGIN_FAILED", q=name)
-    assert rows["total"] == 6
+    assert rows["total"] == 5
     assert "super-secret-guess" not in str(rows)
     alerts = client.get("/api/notifications/page", headers=admin, params={"kind": "security", "limit": 100}).json()
     mine = [n for n in alerts["items"] if name in n["text"]]

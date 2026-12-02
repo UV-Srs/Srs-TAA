@@ -8,7 +8,9 @@ CHK BY / APP BY rows, notes, Prepared / Checked / Approved sign-off block and im
 All content is populated from the database via backend.app.checksheet_report.
 """
 import io
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+IST = timezone(timedelta(hours=5, minutes=30))
 from xml.sax.saxutils import escape as _esc
 
 from reportlab.lib import colors
@@ -377,7 +379,7 @@ def generate_pdf_report(batch, template, cell_responses, decisions, attachments,
         total_w = pagesize[0] - 2 * margin
         per_page = int((total_w - sum(FIXED_WIDTHS_MM) * mm) // (MIN_SLOT_MM * mm))
 
-    generated = datetime.now().strftime("%d-%m-%Y %H:%M")
+    generated = datetime.now(IST).strftime("%d-%m-%Y %H:%M IST")
     footer = f"{sheet.sheet_id}  |  Lot {sheet.lot_number}  |  {sheet.mode} frequency  |  Generated {generated}"
 
     def on_page(canvas, doc):

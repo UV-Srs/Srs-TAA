@@ -1,6 +1,6 @@
 # AI-Smart Scan – Inspection Management System (IFM Checksheet & Batch Quality Platform)
 **Version:** 2.0 (Development-Ready Blueprint)  
-**Authors / Stakeholders:** Shiva Datta, Yuvraj, Sheetal  
+**Authors / Stakeholders:** Yuvraj Singh, Rohit Kumar Sharma, Sheetal Kotha  
 **UI & Print Theme:** High-Contrast Monochrome White & Black (`#FFFFFF` pure white surfaces, `#000000` pitch black borders, typography, and controls)
 
 ---
@@ -29,7 +29,7 @@ Srs-TAA/
 ├── backend/
 │   ├── .env.example          # Template for backend/.env (local runs)
 │   ├── requirements.txt      # runtime dependencies (requirements-dev.txt adds the test tools)
-│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0004 = later changes)
+│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0008 = later changes)
 │   ├── scripts/              # migrate.py, check_schema_drift.py
 │   ├── app/
 │   │   ├── main.py           # FastAPI app, WebSocket, health check, SPA serving
@@ -56,18 +56,17 @@ Srs-TAA/
 
 ---
 
-## 2. Default Demo Accounts
+## 2. Default Accounts
 
 Seeded automatically on first start.
 
-| Role | Username | Password | Capabilities |
-|---|---|---|---|
-| **Admin (Primary)** | `admin` | `admin123` | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
-| **Admin (Backup)** | `admin2` | `admin123` | Backup Admin account with full configuration, user management, and report export permissions |
-| **Supervisor** | `supervisor` | `super123` | Read-only Operator review, batch approval, quarantine hold with validation reason, override vs continue rejection |
-| **Operator** | `operator` | `oper123` | TFT QR scanning, full-sheet completion (FR-025A), tolerance validation, photo evidence capture, approve/reject |
+| Role | Username | Password | Person | Capabilities |
+|---|---|---|---|---|
+| **Admin** | `yuvraj` | `uv@123` | Yuvraj Singh | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
+| **Supervisor** | `rohit sharma` | `rohit@123` | Rohit Kumar Sharma | Lot review, batch approval, quarantine hold, spot checks, supervisor PDF report |
+| **Operator** | `santosh` | `santosh@123` | Santosh | TFT QR scanning, full-sheet completion, tolerance validation, photo evidence capture, approve/reject |
 
-> Change these passwords before deploying anywhere other than a local machine.
+> Change these passwords before deploying to a shared or production environment.
 
 ---
 
@@ -194,6 +193,16 @@ docker rm -f taa-test-pg
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Login session length (24 h) |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Server bind address (environment variables read by `run.py`) |
+| `APP_ENV` | `development` | `production` makes the app refuse to start with a weak `SECRET_KEY` and turns the API docs off |
+| `TRUSTED_PROXIES` | – | Addresses of your reverse proxy (comma list). `X-Forwarded-For` is believed only from these |
+| `CORS_ORIGINS` | – | Other websites allowed to call the API (comma list). Empty = same site only |
+| `ENABLE_DOCS` | `false` in production | `true` shows `/docs` and `/openapi.json` |
+| `RATE_LIMIT_MODE` | `log` | `log` records over-limit requests; `enforce` blocks them with HTTP 429 |
+| `RATE_LIMIT_IP_PER_MIN` | `3000` | Ceiling for one address (an office sharing one IP needs it high) |
+| `MAX_UPLOAD_MB` / `MAX_BODY_KB` | `10` / `1024` | Largest photo / largest ordinary request body |
+| `UPLOAD_URL_TTL_SECONDS` | `600` | How long a photo link stays valid |
+| `WS_MAX_CONNECTIONS_PER_USER` | `5` | Live-update connections per user |
+| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `2` / `2` | Different lots an operator or supervisor may open per day / an admin may create per day |
 
 **Using PostgreSQL locally:** create the database first, then set `DB_TYPE=postgresql` and the `DB_*` values.
 
@@ -206,6 +215,26 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
 > **Already have a database with data?** Do not run `alembic upgrade head` on it. Follow *Adopting an existing database* in Section 6 first. The app refuses to start on an unmarked database.
 
 ---
+
+## Production security
+
+The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx.conf.example`) and set:
+
+1. `APP_ENV=production` and a random `SECRET_KEY` of 32+ characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). The app will not start otherwise.
+2. `TRUSTED_PROXIES` to the proxy's address, so the real client address is used for limits and the audit log. Start the app with `python run.py` (the Docker image does); if you run `uvicorn` yourself add `--no-proxy-headers`, otherwise uvicorn believes `X-Forwarded-For` from 127.0.0.1 on its own.
+3. `CORS_ORIGINS` only if another website must call the API.
+4. Remove the demo accounts and the Quick Fill buttons (`seed_data.py`, `LoginPage.tsx`) and change every default password.
+
+**What is enforced**
+- Every `/api` route needs a login token except `POST /api/auth/login`. `backend/tests/test_security.py` fails if a new route is added without one.
+- Sign-in lockout: 5 wrong passwords in 15 minutes locks that username from that address for 1, then 5, then 15 minutes; 20 failures from one address locks it. Always enforced. An admin can clear all lockouts with `POST /api/admin/security/reset-login-lockouts`, or restart the app.
+- Per-user rate limits by route group (scan, saving readings, submit/sign, uploads, exports, admin changes, general reads), and a per-address limit for visitors without a login. Over the limit: HTTP 429 with `Retry-After`. Each one is recorded as `RATE_LIMITED` in the audit log.
+- Photos: images only (JPG/PNG/WebP, checked by content), 10 MB maximum, and read back only through short-lived signed links.
+- Live-update connections: 5 per user.
+
+**Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit in `backend/app/ratelimit.py` (`GROUPS`), then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
+
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (2) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (2) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/2" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 
@@ -236,6 +265,9 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
 - Reference IFM template pre-loaded: `18351M62Q50-IFM` (*PIPE, PURGE LINE (RH)* for *YTA MC26 Fuel Line*).
 - Admin can create blank or custom sheets, configure row modes (`SERIAL_TICKBOX` vs `NUMERIC_SAMPLE`), set numeric min/max tolerances, and generate built-in QR codes (`TAA:SHEET:{id}`) and 1D Code128 barcodes.
 - Printable high-contrast label dialog for physical shop-floor placement (Admin Dashboard and Sheet Builder).
+- **Part number** and **Part name** are required when creating or editing a template.
+- **Supervisor spot checks per lot** is set per sheet in the Rules tab (whole number 1 to 100; new sheets default to 5, sheets that existed before migration `0006` keep 3).
+- A lot started by scanning a template is named with the plain part number (no prefix) and its item count comes from the template's operator checks.
 
 ### 4. TFT Device Scanning & Rescan Rules
 - Supports wired USB HID and wireless Bluetooth scanners (instant `< 500 ms` keyboard wedge routing).
@@ -260,6 +292,10 @@ Tables are created by migrations (`alembic upgrade head`, see **Section 6**). Th
   - `Accept (Override Rejection)`: authorizes engineering concession.
   - `Continue Rejection`: permanently finalizes entire lot as `REJECTED`.
 - The review screen has Previous / Next item buttons.
+- The operator checksheet has a single **✓ All OK** button; each check can then be set to Not OK. Answers are labelled OK / Not OK (stored as `Pass` / `Fail`).
+- **Checks changed by the supervisor:** on the Visual check cards the supervisor can flip any operator answer, in either direction. Each changed card needs its own **remark** (10 to 1000 characters) before the lot can be saved; the box folds into a short note once saved, and flipping the card back to the operator's answer deletes the remark. Approving a bad item reads as **Conditionally OK** (stored decision value stays `Approved`).
+- The on-screen report, the PDF, the approval record and the audit log list every changed check with the operator's answer, the supervisor's answer, the item's decision and the remark (stored in `supervisor_lot_reviews.check_remarks`).
+- **Dimension readings** have two results only: green when within min and max (the limits themselves are in range) and red when below min or above max. There is no "near limit" state.
 - **Final bad count** (dashboard, PDF report and on-screen report use one rule): the operator's bad items, minus those the supervisor changed to Approved, plus items the supervisor found bad (minus any then Approved), plus older spot-check problems, never counted twice.
 - Operator entries are labelled **Not good items** in the approval records. The admin lot report shows child-part and parent-part dimension tables.
 - Admins always open on the Dashboard. On a phone, admins get the normal admin UI (scan from the Scan tab); the full-screen scanner is only for an operator who chooses "phone as scanner".
@@ -297,7 +333,7 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 - Run every `alembic` command from the project root (the folder containing `alembic.ini`).
 - Migration `0001` cannot be downgraded: the generated downgrade would drop every table, so it is blocked on purpose. Restoring the backup is the way back from the baseline.
 
-> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; the current head is `0004`.
+> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), `0007` adds `supervisor_lot_reviews.disposition_remarks`, and `0008` replaces it with `check_remarks` (the supervisor's remark per changed check). The current head is `0008`.
 
 ### Fresh database (new, empty)
 

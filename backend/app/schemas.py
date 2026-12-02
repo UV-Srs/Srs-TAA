@@ -203,7 +203,9 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    control_items: List[ControlItemCreate] = []
+    # Kept only so saved templates round-trip; spot checks are now picked by the system at Save.
+    spot_check_count: int = Field(default=5, ge=1, le=100)
+    control_items: List[ControlItemCreate] = Field(default=[], min_length=1)
 
     @field_validator("sheet_id")
     @classmethod
@@ -260,6 +262,7 @@ class SheetTemplateResponse(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
+    spot_check_count: int = 5
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
@@ -332,6 +335,13 @@ class AttachmentResponse(BaseModel):
     file_path: str
     file_name: Optional[str] = None
     uploaded_at: Optional[datetime] = None
+
+    @field_validator("file_path")
+    @classmethod
+    def _signed_link(cls, v: str) -> str:
+        # The browser gets a short-lived signed link; the database keeps the plain path.
+        from backend.app.upload_security import sign_upload_url
+        return sign_upload_url(v) or v
 
     class Config:
         from_attributes = True
@@ -508,6 +518,7 @@ class SupervisorSpotReadingRequest(BaseModel):
 
 class SupervisorItemRequest(BaseModel):
     ng: List[str] = []              # check ids the supervisor answered No (empty = all Yes)
+    remarks: Optional[Dict[str, str]] = None   # {check id: why it was changed}; None keeps the saved ones
 
 class SupervisorCommentRequest(BaseModel):
     comment: Optional[str] = None

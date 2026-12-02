@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from backend.app.database import get_db
 from backend.app.models import User, AuditLog
 from backend.app.notifications import send_notification
 from backend.app.schemas import UserLogin, TokenResponse, UserResponse
-from backend.app.auth import verify_password, create_access_token, get_current_user
+from backend.app.auth import verify_password, create_access_token, get_current_user, DUMMY_PASSWORD_HASH
 from backend.app.audit import log_audit
+from backend.app.ratelimit import client_ip, login_guard, lockout_error
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -41,27 +42,41 @@ def _record_failed_login(db: Session, username: str, known: User | None, reason:
         db.commit()
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: UserLogin, db: Session = Depends(get_db)):
+def login(payload: UserLogin, request: Request, db: Session = Depends(get_db)):
+    ip = getattr(request.state, "client_ip", None) or client_ip(request)
+
+    # Locked out after repeated failures (per username + address, and per address): refuse before doing any work.
+    wait = login_guard.locked_for(payload.username, ip)
+    if wait:
+        raise lockout_error(wait)
+
     lookup_name = payload.username.strip().lower()
     user = db.query(User).filter(
         or_(User.username == lookup_name, func.lower(User.employee_id) == lookup_name)
     ).first()
+    # Always do one password check, even for an unknown user, so the response time does not reveal
+    # which usernames exist.
+    stored_hash = user.password_hash if user else DUMMY_PASSWORD_HASH
     # Passwords are stored trimmed, so a stray space typed at sign-in must not lock the user out.
-    if not user or not (
-        verify_password(payload.password, user.password_hash)
-        or verify_password(payload.password.strip(), user.password_hash)
-    ):
+    password_ok = (
+        verify_password(payload.password, stored_hash)
+        or verify_password(payload.password.strip(), stored_hash)
+    )
+    if not user or not password_ok:
+        login_guard.failure(payload.username, ip)
         _record_failed_login(db, payload.username, user, "Wrong username or password")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password"
         )
     if not user.is_active:
+        login_guard.failure(payload.username, ip)
         _record_failed_login(db, payload.username, user, "Account is deactivated")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated"
         )
+    login_guard.success(payload.username, ip)
 
     # Record login audit event (FR-004)
     log_audit(

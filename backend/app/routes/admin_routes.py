@@ -19,6 +19,8 @@ from backend.app.schemas import (
     BatchCreate, QuickBatchRegisterRequest, InspectionBatchResponse, AuditLogResponse, AuditLogPage
 )
 from backend.app.auth import require_admin, hash_password
+from backend.app.ratelimit import login_guard
+from backend.app import quota
 from backend.app.audit import log_audit
 from backend.app.config import UPLOAD_DIR
 from backend.app.export_pdf import generate_pdf_report
@@ -120,6 +122,15 @@ def _user_event(db: Session, admin: User, action: str, target: User, text: str) 
     )
     send_notification(db=db, roles=["admin"], text=text, kind="user", severity="warn")
     db.commit()
+
+
+@router.post("/security/reset-login-lockouts")
+def reset_login_lockouts(db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    """Clears every sign-in lockout (for a user who was locked out by repeated wrong passwords)."""
+    login_guard.reset_all()
+    log_audit(db=db, user_id=current_user.user_id, role=current_user.role,
+              action_type="LOGIN_LOCKOUTS_RESET", details={"by": current_user.username})
+    return {"success": True}
 
 
 @router.patch("/users/{user_id}/deactivate")
@@ -227,6 +238,7 @@ def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), cu
         vendor_name=payload.vendor_name,
         customer_name=payload.customer_name,
         part_category=payload.part_category or "MAIN PART",
+        spot_check_count=payload.spot_check_count,
         qr_code_value=qr_val,
         barcode_value=barcode_val,
         created_by=current_user.user_id
@@ -372,6 +384,7 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
     template.vendor_name = payload.vendor_name
     template.customer_name = payload.customer_name
     template.part_category = payload.part_category
+    template.spot_check_count = payload.spot_check_count
 
     for row in removed:
         db.delete(row)  # safe: nothing is recorded against these rows (checked above)
@@ -415,6 +428,9 @@ def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_us
         round=1
     )
     db.add(batch)
+    db.flush()
+    # Daily limit on lots an admin may create; over it the lot is not saved.
+    quota.consume(db, current_user, quota.action_for(current_user, creating=True), batch)
     db.commit()
     db.refresh(batch)
 
@@ -457,6 +473,7 @@ def quick_register_batch(
     )
     db.add(batch)
     db.flush()
+    quota.consume(db, current_user, quota.action_for(current_user, creating=True), batch)
 
     notify_live("BATCH_CREATED", {"batch_id": batch.batch_id, "sheet_id": batch.sheet_id, "lot_number": batch.lot_number})
 

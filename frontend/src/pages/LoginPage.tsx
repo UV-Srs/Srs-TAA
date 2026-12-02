@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { loginUser } from '../api';
 import { User } from '../types';
-import { LogIn, Key, UserCheck, AlertCircle } from 'lucide-react';
+import { LogIn, Eye, EyeOff, UserCheck, AlertCircle } from 'lucide-react';
 
 interface LoginPageProps {
   onLoginSuccess: (user: User) => void;
@@ -12,6 +12,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [password, setPassword] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState<boolean>(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +61,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition-all placeholder-slate-400 font-medium"
-                placeholder="e.g. operator, supervisor, admin"
+                placeholder="Enter your username or employee ID"
               />
               <UserCheck className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
             </div>
@@ -70,14 +71,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             <label className="block font-semibold text-slate-700">Password</label>
             <div className="relative">
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition-all placeholder-slate-400"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2 pr-9 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition-all placeholder-slate-400"
                 placeholder="Enter your password"
               />
-              <Key className="w-4 h-4 text-slate-400 absolute right-3 top-2.5" />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -97,30 +105,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             <span>{isLoading ? 'Signing In...' : 'Sign In'}</span>
           </button>
         </form>
-
-        {/* Quick-fill usernames + passwords */}
-        <div className="pt-4 border-t border-slate-100 space-y-2.5">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Quick fill username
-          </span>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { label: 'Operator',   username: 'operator',   password: 'oper123'  },
-              { label: 'Supervisor', username: 'supervisor', password: 'super123' },
-              { label: 'Admin',      username: 'admin',      password: 'admin123' },
-            ].map(({ label, username: u, password: p }) => (
-              <button
-                key={u}
-                type="button"
-                onClick={() => { setUsername(u); setPassword(p); }}
-                className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl text-left transition-all group cursor-pointer"
-              >
-                <div className="text-[11px] font-bold text-slate-800 group-hover:text-black">{label}</div>
-                <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">{u}</div>
-              </button>
-            ))}
-          </div>
-        </div>
 
         <div className="pt-1 text-center text-[11px] text-slate-400 border-t border-slate-100">
           Industrial Quality & Batch Inspection Management

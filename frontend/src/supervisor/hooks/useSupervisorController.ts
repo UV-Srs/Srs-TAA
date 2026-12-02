@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import { onBatchCreated, onBatchUpdated, onCellUpdated } from '../../liveSync';
-import { SPOT_CHECKS, supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
+import { supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
 import { shortName } from '../logic/format';
 import {
   REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, lotTs, nItems, nSamples, paramsOf,
-  itemDecision, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
+  itemDecision, needsRemark, prunedRemarks, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
 /** Prototype svView, plus 'scan' (the supervisor Scan screen). */
@@ -202,6 +202,7 @@ export function useSupervisorController() {
     if (!code) return { error: 'Scan a barcode or type its number.' };
     const fresh = (await reload()) ?? wsRef.current;
     const lot = fresh?.lots.find((l) => l.code.toUpperCase() === code);
+    if (!lot && (await supervisorService.batchNotCreated(raw.trim()))) return { error: 'Batch not created.' };
     if (!lot) return { error: `No lot has barcode “${code}”. Check the label or ask the admin to register it.` };
     if (!SUPERVISOR_STATUSES.includes(lot.status)) {
       return { error: `${lot.name} (${lot.code}) is ${lot.status === 'operator' ? 'still being inspected by the operator' : STATUS_TXT[lot.status].toLowerCase()}.` };
@@ -284,7 +285,9 @@ export function useSupervisorController() {
     const dropSpot = p.r === 'OK' && ng.length > 0 && !!L.spot?.[key];
     const spot = { ...(L.spot ?? {}) };
     if (dropSpot) delete spot[key];
-    patchLot(L.id, (l) => ({ ...l, svd, spot }));
+    // A card that is back to the operator's answer no longer carries a remark.
+    const after: Lot = { ...L, svd, spot };
+    patchLot(L.id, (l) => ({ ...l, svd, spot, cRemarks: prunedRemarks(after, k) }));
     void enqueue(() => supervisorService.saveItem(L.id, L.columns[k], ng));
     if (dropSpot) showToast(`Item ${k + 1} is now a bad item, so it is no longer a spot check. Decide it below.`, 'bad');
   };
@@ -316,9 +319,16 @@ export function useSupervisorController() {
     const next: Lot = p.r === 'NG'
       ? { ...L, parts: L.parts.map((q, i) => (i === k && q && q.r === 'NG' ? { ...q, disp: d } : q)) }
       : { ...L, svd: { ...(L.svd ?? {}), [key]: { ng: L.svd?.[key]?.ng ?? [], d } } };
-    patchLot(L.id, () => next);
+    // Conditionally OK also needs a remark on every check still answered No; other decisions drop those.
+    const cRemarks = prunedRemarks(next, k);
+    patchLot(L.id, () => ({ ...next, cRemarks }));
     void enqueue(() => supervisorService.setDisposition(L.id, L.columns[k], d));
     if (!d) return;
+    if (needsRemark({ ...next, cRemarks }, k)) {
+      // Stay on this item: the remarks are written on the checks above.
+      showToast(`Item ${k + 1}: write a remark on each changed check, then continue.`);
+      return;
+    }
     const res = `Item ${k + 1} ${d === 'On hold' ? 'kept on hold' : d.toLowerCase()}.`;
     const n = nextTodoAfter(next, k);
     if (n >= 0) {
@@ -348,8 +358,7 @@ export function useSupervisorController() {
     const p = L.parts[k];
     if (!p || p.r !== 'OK') return;
     if (L.spot?.[String(k)]) { writeSpot(L, k, null); return; }
-    if (supRejected(L, k)) { showToast('An item you rejected can’t be a spot check.', 'bad'); return; }
-    if (spotsOf(L).length >= SPOT_CHECKS) { showToast(`Only ${SPOT_CHECKS} spot checks per lot. Remove one first.`, 'bad'); return; }
+    if (supRejected(L, k)) { showToast("An item you rejected cannot be a spot check.", 'bad'); return; }
     writeSpot(L, k, { r: 'OK', ng: [], dims: {} });
   };
 
@@ -409,7 +418,34 @@ export function useSupervisorController() {
     if (send) void enqueue(send);
   };
 
-  const flushAll = () => { flushReadings(); flushComment(); };
+  // The remarks on an item's changed checks, saved a moment after typing stops (one timer per item).
+  const remarkTimers = useRef<Map<string, { timer: number; send: () => Promise<unknown> }>>(new Map());
+  const flushRemarks = () => {
+    remarkTimers.current.forEach(({ timer, send }) => { window.clearTimeout(timer); void enqueue(send); });
+    remarkTimers.current.clear();
+  };
+  const setCheckRemark = (k: number, checkId: string, text: string) => {
+    const L = supLotNow();
+    if (!L) return;
+    const key = `${L.id}:${k}`;
+    patchLot(L.id, (l) => ({
+      ...l, cRemarks: { ...(l.cRemarks ?? {}), [String(k)]: { ...(l.cRemarks?.[String(k)] ?? {}), [checkId]: text } },
+    }));
+    const prev = remarkTimers.current.get(key);
+    if (prev) window.clearTimeout(prev.timer);
+    // Sent with the item's current answers and remarks, read when the timer fires.
+    const send = () => {
+      const cur = lotOf(L.id);
+      return supervisorService.saveItem(L.id, L.columns[k], cur ? [...effAns(cur, k)] : [], cur?.cRemarks?.[String(k)] ?? {});
+    };
+    const timer = window.setTimeout(() => {
+      remarkTimers.current.delete(key);
+      void enqueue(send);
+    }, COMMENT_SEND_MS);
+    remarkTimers.current.set(key, { timer, send });
+  };
+
+  const flushAll = () => { flushReadings(); flushComment(); flushRemarks(); };
 
   /** Supervisor-entered dimensions of sample s (operator readings can't be typed here). */
   const ownParams = (w: Workspace, L: Lot, s: number) => paramsOf(w, L).map((p, pi) => ({ p, pi })).filter(({ p }) => p.editable && s < p.samples.length);
@@ -615,7 +651,7 @@ export function useSupervisorController() {
     svnav, svlots, svgo, svclearpre, svopen, openFromList, openFromSearch, scan,
     svitem, svstep, svFilt, svfilt, jumpgo, svans, svdecide, svspot3, svrand, toast, typeSpotReading,
     svsample, svdim, kpclose, key, bksp, advance, svcheck, typeReading,
-    setComment,
+    setComment, setCheckRemark,
     svpreview, svback, oos, sign, download, downloading,
   };
 }

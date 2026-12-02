@@ -15,6 +15,15 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const PARAMS = paramsOf(ws, L);
   const SUPCHECKS = supChecksOf(ws, L);
   const S = nSamples(ws, L);
+  // Sample columns shown: the template's own, plus every other item the supervisor measured.
+  const cols = (() => {
+    const set = new Set<number>();
+    [...PARAMS, ...SUPCHECKS].forEach((q) => { for (let j = 0; j < (q.base ?? q.samples.length); j++) set.add(j); });
+    PARAMS.filter((q) => q.editable).forEach((q) => (L.dims[q.id] || []).forEach((v, j) => { if (v != null) set.add(j); }));
+    SUPCHECKS.forEach((x) => x.samples.forEach((_, j) => { if (checkValue(L, x, j) != null) set.add(j); }));
+    return [...set].sort((a, b) => a - b);
+  })();
+  const lastCol = cols.length ? cols[cols.length - 1] + 1 : 0;
   const ss = stats(ws, L);
   // Summary after the supervisor's review (decisions, items found bad, the supervisor's readings).
   const sum = supSummary(ws, L);
@@ -24,6 +33,21 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   L.parts.forEach((_p, i) => { const d = itemDecision(L, i); if (d) cnt[d]++; });
   // parts has one entry per item of the lot (1..qty), as in the prototype.
   const nIt = L.parts.length;
+  // Every check the supervisor changed from the operator's answer, with the item's decision and the remark.
+  const changes = L.parts.flatMap((p, k) => {
+    if (!p) return [];
+    const sup = effAns(L, k);
+    const d = itemDecision(L, k);
+    return ITEMS.flatMap((x) => {
+      const opNo = p.r === 'NG' && p.ng.some((n) => n.id === x.id);
+      if (sup.has(x.id) === opNo) return [];
+      return [{
+        k, id: x.id, title: x.t, opNo,
+        decision: d ? (d === 'Approved' ? 'Conditionally OK' : d) : 'Not decided',
+        remark: L.cRemarks?.[String(k)]?.[x.id] ?? '',
+      }];
+    });
+  });
   const foundBad = L.parts.filter((p, k) => p && p.r === 'OK' && supRejected(L, k)).length;
   const pages = Math.ceil(nIt / PER);
   const me = shortName(ws.me.name);
@@ -107,11 +131,11 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                   if (p && p.r === 'OK' && supRejected(L, i)) {
                     // Found bad by the supervisor: their decision on it.
                     const fd = L.svd?.[String(i)]?.d;
-                    return <td key={i} className={`c ${fd ? DEC[fd] : ''}`} title={`Found bad by the supervisor${fd ? `: ${fd}` : ''}`}>{fd === 'Approved' ? 'A' : fd === 'On hold' ? 'H' : fd === 'Rejected' ? 'R' : '—'}</td>;
+                    return <td key={i} className={`c ${fd ? DEC[fd] : ''}`} title={`Found bad by the supervisor${fd ? `: ${fd === 'Approved' ? 'Conditionally OK' : fd}` : ''}`}>{fd === 'Approved' ? 'A' : fd === 'On hold' ? 'H' : fd === 'Rejected' ? 'R' : '—'}</td>;
                   }
                   if (!p || p.r !== 'NG') return <td key={i} className="c"></td>;
                   const d = p.disp;
-                  return <td key={i} className={`c ${d ? DEC[d] : ''}`} title={d || ''}>{d === 'Approved' ? 'A' : d === 'On hold' ? 'H' : d === 'Rejected' ? 'R' : '—'}</td>;
+                  return <td key={i} className={`c ${d ? DEC[d] : ''}`} title={d === 'Approved' ? 'Conditionally OK' : d || ''}>{d === 'Approved' ? 'A' : d === 'On hold' ? 'H' : d === 'Rejected' ? 'R' : '—'}</td>;
                 })}
                 {padCells('td')}
                 <td className="rbar"></td>
@@ -136,26 +160,26 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     const meth = [...new Set(list.map((p) => p.method).filter(Boolean))].join(' / ');
     return (
       <section key={key} className="rblock">
-        <div className="rb-head"><b>{title}, samples (items 1 – {S})</b><span>{meth}</span></div>
+        <div className="rb-head"><b>{title}, samples (items 1 – {lastCol})</b><span>{meth}</span></div>
         <div className="rb-scroll">
           <table className="rt dimt">
             <colgroup>
               <col style={{ width: 200 }} /><col style={{ width: 120 }} />
-              {Array.from({ length: S }, (_, j) => <col key={j} />)}
+              {cols.map((j) => <col key={j} />)}
               <col style={{ width: 100 }} />
             </colgroup>
             <thead>
-              <tr><th>{list.length ? 'Dimension' : 'Check'}</th><th>Spec</th>{Array.from({ length: S }, (_, j) => <th key={j} className="c">{j + 1}</th>)}<th>Result</th></tr>
+              <tr><th>{list.length ? 'Dimension' : 'Check'}</th><th>Spec</th>{cols.map((j) => <th key={j} className="c">{j + 1}</th>)}<th>Result</th></tr>
             </thead>
             <tbody>
               {list.map((q) => {
-                const vals = Array.from({ length: q.samples.length }, (_, j) => (L.dims[q.id] || [])[j] ?? null);
-                const [cls, t] = dimStatusSV(q, vals);
+                const vals = cols.map((j) => (j < q.samples.length ? (L.dims[q.id] || [])[j] ?? null : null));
+                const [cls, t] = dimStatusSV(q, cols.filter((j) => j < q.samples.length).map((j) => vals[cols.indexOf(j)]));
                 return (
                   <tr key={q.id}>
                     <td><b>{q.t}</b></td><td className="ds">{q.spec}</td>
-                    {Array.from({ length: S }, (_, j) => {
-                      const v = j < vals.length ? vals[j] : null;
+                    {cols.map((j, ci) => {
+                      const v = vals[ci];
                       const s = st(q, v);
                       return <td key={j} className={`c ${s === 'bad' ? 'ng' : s === 'warn' ? 'warn' : ''}`}>{v != null ? fmt(v) : ''}</td>;
                     })}
@@ -163,16 +187,16 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                   </tr>
                 );
               })}
-              {checks.length > 0 && list.length > 0 && <tr className="rg"><td colSpan={S + 3}>Supervisor checks</td></tr>}
+              {checks.length > 0 && list.length > 0 && <tr className="rg"><td colSpan={cols.length + 3}>Supervisor checks</td></tr>}
               {checks.map((x) => {
-                const vals = x.samples.map((_, j) => checkValue(L, x, j));
+                const vals = cols.map((j) => (j < x.samples.length ? checkValue(L, x, j) : null));
                 const filled = vals.filter((v) => v != null).length;
                 const [cls, t] = vals.includes('NG') ? ['ng', 'Bad'] : filled < vals.length ? ['neutral', `${filled}/${vals.length}`] : ['ok', '✓'];
                 return (
                   <tr key={`sc-${x.id}`}>
                     <td><b>{x.t}</b></td><td className="ds">{x.desc}</td>
-                    {Array.from({ length: S }, (_, j) => {
-                      const v = j < vals.length ? vals[j] : null;
+                    {cols.map((j, ci) => {
+                      const v = vals[ci];
                       return <td key={j} className={`c ${v === 'NG' ? 'ng' : v === 'OK' ? 'ok' : ''}`}>{v === 'NG' ? '✕' : v === 'OK' ? '✓' : ''}</td>;
                     })}
                     <td><span className={`pill ${cls} sm`}>{t}</span></td>
@@ -248,11 +272,35 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <div><dt>Lot</dt><dd>{L.name}, {lotDate}</dd></div>
             <div><dt>Inspected by</dt><dd>{shortName(L.op?.by?.name)}</dd></div>
             <div><dt>Operator clearance</dt><dd>{L.clearance ? L.clearance.d : '—'}</dd></div>
-            <div><dt>Bad item decisions</dt><dd>{cnt.Approved} approved, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
+            <div><dt>Bad item decisions</dt><dd>{cnt.Approved} conditionally OK, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
             {foundBad > 0 && <div><dt>Found bad by you</dt><dd>{foundBad} item{foundBad > 1 ? 's' : ''} the operator marked good</dd></div>}
             <div><dt>Reviewed by</dt><dd>{readOnly ? shortName(L.sup?.by?.name) : me}</dd></div>
           </dl>
         </div>
+        {changes.length > 0 && (
+          <div className="card">
+            <h3>Checks changed by the supervisor ({changes.length})</h3>
+            <div className="rb-scroll">
+              <table className="rt chgtbl">
+                <thead>
+                  <tr><th>Item</th><th>Check</th><th>Operator</th><th>Supervisor</th><th>Item decision</th><th>Remark</th></tr>
+                </thead>
+                <tbody>
+                  {changes.map((r) => (
+                    <tr key={`${r.k}-${r.id}`}>
+                      <td className="c">{r.k + 1}</td>
+                      <td><b>{r.title}</b></td>
+                      <td className={`c ${r.opNo ? 'ng' : 'ok'}`}>{r.opNo ? 'Not OK' : 'OK'}</td>
+                      <td className={`c ${r.opNo ? 'ok' : 'ng'}`}>{r.opNo ? 'OK' : 'Not OK'}</td>
+                      <td className="c">{r.decision}</td>
+                      <td className="ds">{r.remark || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {dims}
         {ss.bad.length > 0 && (
           <div className={`card ${needOos ? 'warnblock2' : ''}`}>
