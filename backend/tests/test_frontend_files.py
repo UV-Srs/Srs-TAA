@@ -44,4 +44,5 @@ def test_files_outside_the_build_folder_are_never_served(client, main, monkeypat
 def test_api_routes_are_unaffected(client, main, monkeypatch, tmp_path):
     monkeypatch.setattr(main, "DIST_DIR", make_dist(tmp_path))
     assert client.get("/api/health").json()["status"] == "healthy"
-    assert client.get("/api/does-not-exist").json() == {"error": "Not Found"}
+    missing = client.get("/api/does-not-exist")
+    assert missing.status_code == 404 and missing.json() == {"detail": "Not Found"}

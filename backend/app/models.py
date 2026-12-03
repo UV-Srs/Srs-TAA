@@ -1,6 +1,6 @@
 from datetime import datetime
 from sqlalchemy import (
-    Column, Integer, BigInteger, String, Text, Boolean, DateTime,
+    Column, Integer, BigInteger, String, Text, Boolean, DateTime, Date,
     ForeignKey, Float, JSON, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
@@ -242,6 +242,27 @@ class AuditLog(Base):
 
     # Relationships
     user = relationship("User", back_populates="audit_logs")
+
+class LotQuotaUse(Base):
+    """One row each time a user uses a daily lot slot (first open of a lot, or creation of a lot) that day.
+
+    The unique key makes a repeat open of the same lot on the same day free. The username and role are
+    copied so the usage history survives the account being deleted.
+    """
+    __tablename__ = "lot_quota_uses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "action", "batch_id", "quota_day", name="uq_lot_quota_user_action_batch_day"),
+    )
+
+    use_id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True, index=True)
+    username = Column(String(100), nullable=True)
+    role = Column(String(20), nullable=True)
+    action = Column(String(10), nullable=False)  # 'SCAN' (open a lot) | 'CREATE' (create a lot)
+    batch_id = Column(Integer, ForeignKey("inspection_batches.batch_id", ondelete="SET NULL"), nullable=True)
+    lot_number = Column(String(100), nullable=True)
+    quota_day = Column(Date, nullable=False, index=True)  # the India-time calendar day it counted against
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 class SupervisorLotReview(Base):
     """

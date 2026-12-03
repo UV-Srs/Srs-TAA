@@ -7,7 +7,7 @@ import {
   fetchBatchDetail, updateCellResponse, submitOperatorBatch,
   reviewSupervisorBatch, reviewSingleField, releaseBatchHold
 } from '../api';
-import { saveCellOffline, getOfflineCellsForBatch, cacheBatchOffline, getCachedBatchOffline } from '../db';
+import { saveCellOffline, getOfflineCellsForBatch, cacheBatchOffline, getCachedBatchOffline, removeQueuedMutations } from '../db';
 import { FullSheetCompletionModal } from '../components/FullSheetCompletionModal';
 import { RejectionModal } from '../components/RejectionModal';
 import { onSheetUpdated, onBatchUpdated as onLiveBatchUpdated, onCellUpdated } from '../liveSync';
@@ -197,6 +197,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
     }
 
     const key = `${item.item_id}_${columnKey}`;
+    const previousCell = cellsMap[key];
     const isFailed = checkOutOfSpec(item, newValue);
     const mutationId = (typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -241,7 +242,18 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
           checker_initials: currentUser.username.substring(0, 2).toUpperCase(),
           client_mutation_id: mutationId,
         });
-      } catch (err) {
+      } catch (err: any) {
+        // Over the daily lot limit: the server refused this lot, so do not keep the value or retry it later.
+        if (err?.status === 403 && err?.detail?.code === 'LOT_QUOTA_EXCEEDED') {
+          await removeQueuedMutations([mutationId]);
+          setCellsMap((prev) => {
+            const next = { ...prev };
+            if (previousCell) next[key] = previousCell; else delete next[key];
+            return next;
+          });
+          setErrorMsg(err.message);
+          return;
+        }
         console.warn('Sync queued:', err);
       }
     }

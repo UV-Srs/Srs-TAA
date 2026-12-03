@@ -19,6 +19,7 @@ from backend.app.schemas import (
 )
 from backend.app.auth import require_supervisor
 from backend.app.audit import log_audit
+from backend.app import quota
 from backend.app.notifications import send_notification
 from backend.app.live_sync import notify_live
 from backend.app import supervisor_locks
@@ -48,6 +49,8 @@ def review_single_field(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    # Daily lot quota: this older call has no open step or lock, so it is gated here.
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
     rev_dict = dict(batch.supervisor_reviews or {})
     rev_dict[payload.field_key] = payload.review
@@ -92,6 +95,8 @@ def review_batch(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    # Daily lot quota: this older call has no open step or lock, so it is gated here.
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == batch.sheet_id).first()
     decision_val = payload.decision.upper()
@@ -327,6 +332,9 @@ def open_supervisor_lot(
     if not supervisor_locks.can_acquire(review, current_user):
         raise _lock_conflict(db, review)
 
+    # Daily lot quota: counted only now that the lot is really open to this supervisor (a lock held by
+    # someone else, above, costs nothing). Reopening the same lot today is free.
+    quota.consume(db, current_user, quota.action_for(current_user), batch)
     supervisor_locks.acquire(review, current_user)
     if batch.status in ("OPERATOR_APPROVED", "OPERATOR_REJECTED"):
         # Prototype supSeen=true: the lot moves from New to Pending.

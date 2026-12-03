@@ -8,6 +8,8 @@ const API_BASE = '';
 
 export interface ApiError extends Error {
   status?: number;
+  /** Seconds to wait before retrying, from the Retry-After header of a 429 (rate limit) response. */
+  retryAfter?: number;
   /** The response's `detail` as sent: a string, `{message, errors}` (409) or a list of field errors (422). */
   detail?: unknown;
 }
@@ -55,6 +57,10 @@ export async function apiRequest<T>(
     const error = new Error(typeof errorDetail === 'string' ? errorDetail : JSON.stringify(errorDetail)) as ApiError;
     error.status = response.status;
     error.detail = rawDetail;
+    if (response.status === 429) {
+      const wait = Number(response.headers.get('Retry-After'));
+      if (Number.isFinite(wait) && wait > 0) error.retryAfter = wait;
+    }
     throw error;
   }
 
@@ -166,10 +172,12 @@ export async function createBatch(data: {
   lot_quantity?: number;
   inspection_mode?: string;
 }): Promise<InspectionBatch> {
-  return apiRequest<InspectionBatch>('/api/admin/batches', {
+  const result = await apiRequest<InspectionBatch>('/api/admin/batches', {
     method: 'POST',
     body: JSON.stringify(data),
   });
+  notifyQuotaChanged();
+  return result;
 }
 
 export async function quickRegisterBatch(data: {
@@ -179,20 +187,43 @@ export async function quickRegisterBatch(data: {
   line_name: string;
   lot_quantity: number;
 }): Promise<InspectionBatch> {
-  return apiRequest<InspectionBatch>('/api/admin/batches/quick-register', {
+  const result = await apiRequest<InspectionBatch>('/api/admin/batches/quick-register', {
     method: 'POST',
     body: JSON.stringify(data),
   });
+  notifyQuotaChanged();
+  return result;
 }
 
 export async function fetchBatchDetail(batchId: number): Promise<InspectionBatch> {
   return apiRequest<InspectionBatch>(`/api/batches/${batchId}`);
 }
 
+export interface LotQuota {
+  day: string;
+  resets_at: string;
+  /** 'SCAN' = lots opened today (operator, supervisor); 'CREATE' = lots created today (admin). */
+  action: 'SCAN' | 'CREATE' | null;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+}
+
+export async function fetchMyQuota(): Promise<LotQuota> {
+  return apiRequest<LotQuota>('/api/quota/me');
+}
+
+/** Tell the header to refresh the "lots today" count (after a lot is opened or created). */
+export function notifyQuotaChanged(): void {
+  window.dispatchEvent(new Event('taa:quota'));
+}
+
 export async function openBatchWorkflow(batchId: number): Promise<InspectionBatch> {
-  return apiRequest<InspectionBatch>(`/api/batches/${batchId}/open`, {
+  const result = await apiRequest<InspectionBatch>(`/api/batches/${batchId}/open`, {
     method: 'POST',
   });
+  notifyQuotaChanged();
+  return result;
 }
 
 export async function updateCellResponse(batchId: number, data: { item_id: number; column_key: string; cell_value?: string | null; checker_initials?: string; client_mutation_id?: string }): Promise<any> {
@@ -295,9 +326,11 @@ export async function resolveQR(code: string): Promise<QRResolveResult> {
 }
 
 export async function startInspectionFromTemplate(sheetId: string): Promise<{ batch_id: number }> {
-  return apiRequest<{ batch_id: number }>(`/api/qr/templates/${encodeURIComponent(sheetId)}/start`, {
+  const result = await apiRequest<{ batch_id: number }>(`/api/qr/templates/${encodeURIComponent(sheetId)}/start`, {
     method: 'POST',
   });
+  notifyQuotaChanged();
+  return result;
 }
 
 export async function fetchSheetQRCodes(sheetId: string): Promise<{

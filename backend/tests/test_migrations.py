@@ -20,7 +20,7 @@ from backend.app.db_base import Base
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = make_url(os.environ["TAA_TEST_DATABASE_URL"])
 APP_TABLES = set(Base.metadata.tables)
-HEAD = "0008"  # the newest migration; bump this when a new one is added
+HEAD = "0009"  # the newest migration; bump this when a new one is added
 
 
 @pytest.fixture
@@ -199,7 +199,7 @@ def test_app_starts_on_a_migrated_database_and_seeds_after_migration(scratch_db,
     r = import_app(url)
     assert r.returncode == 0, r.stderr + r.stdout
     with create_engine(url).connect() as c:
-        assert c.execute(text("SELECT count(*) FROM users")).scalar() == 4  # the four demo users
+        assert c.execute(text("SELECT count(*) FROM users")).scalar() == 3  # the three demo users
 
 
 def test_verify_states(scratch_db, monkeypatch):

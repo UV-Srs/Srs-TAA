@@ -202,6 +202,7 @@ export function useSupervisorController() {
     if (!code) return { error: 'Scan a barcode or type its number.' };
     const fresh = (await reload()) ?? wsRef.current;
     const lot = fresh?.lots.find((l) => l.code.toUpperCase() === code);
+    if (!lot && (await supervisorService.batchNotCreated(raw.trim()))) return { error: 'Batch not created.' };
     if (!lot) return { error: `No lot has barcode “${code}”. Check the label or ask the admin to register it.` };
     if (!SUPERVISOR_STATUSES.includes(lot.status)) {
       return { error: `${lot.name} (${lot.code}) is ${lot.status === 'operator' ? 'still being inspected by the operator' : STATUS_TXT[lot.status].toLowerCase()}.` };

@@ -6,7 +6,7 @@ import {
   ShieldCheck, WifiOff, LogOut, ChevronDown, Check, UserCircle2
 } from 'lucide-react';
 import { getQueuedMutations, removeQueuedMutations } from '../db';
-import { syncOfflineQueue, fetchNotifications, markNotificationsRead, loginUser } from '../api';
+import { syncOfflineQueue, fetchNotifications, markNotificationsRead, loginUser, fetchMyQuota, type LotQuota } from '../api';
 import { onNotificationDispatched } from '../liveSync';
 
 interface HeaderProps {
@@ -39,6 +39,24 @@ export const Header: React.FC<HeaderProps> = ({
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState<boolean>(false);
+  const [quota, setQuota] = useState<LotQuota | null>(null);
+
+  // Daily lot allowance ("Lots today 1/2"). Loaded once, then refreshed after a lot is opened or created
+  // and when the tab comes back into view; it does not poll.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    const load = () => { fetchMyQuota().then((q) => { if (!cancelled) setQuota(q); }).catch(() => {}); };
+    const onVisible = () => { if (!document.hidden) load(); };
+    load();
+    window.addEventListener('taa:quota', load);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('taa:quota', load);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user?.user_id]);
 
   const notifRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -62,7 +80,8 @@ export const Header: React.FC<HeaderProps> = ({
       loadNotifs();
     });
 
-    const notifInterval = setInterval(loadNotifs, 10000);
+    // New notifications also arrive instantly over the WebSocket (onNotificationDispatched above); this is a backstop.
+    const notifInterval = setInterval(() => { if (!document.hidden) loadNotifs(); }, 30000);
     const syncInterval = setInterval(checkPendingQueue, 6000);
 
     const handleClickOutside = (e: MouseEvent) => {
@@ -207,6 +226,21 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <WifiOff className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{pendingSyncCount > 0 ? `${pendingSyncCount} pending sync` : 'Offline'}</span>
+            </div>
+          )}
+
+          {/* Daily lot allowance */}
+          {quota && quota.limit != null && (
+            <div
+              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border ${
+                quota.remaining === 0
+                  ? 'bg-[var(--warn-bg)] text-[var(--warn)] border-[var(--warn)]'
+                  : 'bg-[var(--surface2)] text-[var(--muted)] border-[var(--line)]'
+              }`}
+              title={`${quota.action === 'CREATE' ? 'Lots you can create' : 'Lots you can open'} per day. Resets at midnight (IST).`}
+            >
+              <span>{quota.action === 'CREATE' ? 'Lots created today' : 'Lots opened today'}</span>
+              <span className="font-bold">{quota.used}/{quota.limit}</span>
             </div>
           )}
 

@@ -9,6 +9,7 @@ from backend.app.models import (
 from backend.app.schemas import OfflineSyncPayload
 from backend.app.auth import require_operator
 from backend.app.audit import log_audit
+from backend.app import quota, lot_claim
 
 router = APIRouter(prefix="/api/sync", tags=["Offline Wi-Fi Sync"])
 
@@ -25,7 +26,35 @@ def sync_offline_queue(
     processed_count = 0
     duplicate_count = 0
 
+    # Daily lot quota: edits for a lot this operator already opened (even on an earlier day) always sync.
+    # An edit for a lot they never opened takes a slot, or is skipped when none are left.
+    action = quota.action_for(current_user)
+    lot_ok = {}
+    refused_lots = set()
+    in_progress_lots = set()
+
+    def allowed(batch_id) -> bool:
+        if batch_id is None:
+            return True
+        if batch_id not in lot_ok:
+            lot = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
+            if lot is None:
+                lot_ok[batch_id] = True
+            elif lot_claim.holder_of(db, lot, current_user) is not None:
+                # Another operator has this sheet in progress: their edits are not applied.
+                lot_ok[batch_id] = False
+                in_progress_lots.add(lot.lot_number or str(batch_id))
+            elif action is None:
+                lot_ok[batch_id] = True
+            else:
+                lot_ok[batch_id] = quota.try_consume(db, current_user, action, lot)
+                if not lot_ok[batch_id]:
+                    refused_lots.add(lot.lot_number or str(batch_id))
+        return lot_ok[batch_id]
+
     for m in payload.mutations:
+        if not allowed(m.batch_id):
+            continue
         # Check idempotency key
         if m.client_mutation_id:
             exists = db.query(BatchCellResponse).filter(
@@ -57,6 +86,7 @@ def sync_offline_queue(
         target_batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == m.batch_id).first()
         if target_batch and target_batch.status in ["CREATED_PENDING_OPERATOR", "pending"]:
             target_batch.status = "OPERATOR_IN_PROGRESS"
+            lot_claim.claim(target_batch, current_user)
         if target_batch and current_user.role == "operator" and target_batch.prepared_by is None:
             target_batch.prepared_by = current_user.user_id
 
@@ -97,6 +127,8 @@ def sync_offline_queue(
             batch_id = d.get("batch_id")
             dec_type = d.get("decision", "").upper()
             batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
+            if batch and not allowed(batch_id):
+                continue
             if batch and not batch.operator_submitted_at:
                 now = datetime.utcnow()
                 batch.operator_submitted_at = now
@@ -117,10 +149,18 @@ def sync_offline_queue(
 
     db.commit()
 
+    if refused_lots:
+        log_audit(db=db, user_id=current_user.user_id, role=current_user.role, action_type="QUOTA_EXCEEDED",
+                  details={"source": "offline-sync", "action": action, "lots_skipped": sorted(refused_lots)})
+
     return {
         "success": True,
         "processed_mutations": processed_count,
         "duplicate_mutations": duplicate_count,
         "decisions_processed": decisions_processed,
+        # Lots whose offline edits were not saved because the user is over their daily lot limit.
+        "quota_refused_lots": sorted(refused_lots),
+        # Lots another operator has in progress: their offline edits were not applied.
+        "in_progress_lots": sorted(in_progress_lots),
         "synced_at": datetime.utcnow().isoformat()
     }
