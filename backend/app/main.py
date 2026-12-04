@@ -20,7 +20,6 @@ from backend.app.upload_security import MEDIA_TYPES, verify_upload_signature
 from backend.app.database import engine, SessionLocal
 from backend.app.migrations_check import verify_database_is_current
 from backend.app import models
-from backend.app.seed_data import seed_database
 from backend.app.live_sync import live_manager
 from backend.app.notifications import check_overdue_holds
 from backend.app.audit import set_request_context
@@ -41,15 +40,10 @@ def init_db():
     """Startup no longer creates or alters any table: the schema is owned by Alembic migrations.
 
     It only VERIFIES that the database is at the migration this code expects (and raises, so the
-    app does not start, if not), then seeds the default users. See "Database migrations" in README.md.
+    app does not start, if not). It never inserts data. See "Database migrations" in README.md.
     """
     revision = verify_database_is_current(engine)
     print(f"[DB] Schema is at migration {revision}")
-    db = SessionLocal()
-    try:
-        seed_database(db)
-    finally:
-        db.close()
 
 # Initialize DB synchronously on import
 init_db()

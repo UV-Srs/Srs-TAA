@@ -207,8 +207,12 @@ export const spotsOf = (l: Lot): number[] =>
 export const spotLimitOf = (l: Lot): number =>
   Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
 
-/** Spot checks are auto-picked by the system at submit time; none required manually. */
-export const spotsNeeded = (_l: Lot): number => 0;
+/** The supervisor must spot-check at least this many good items (same rule as the server). */
+export const SPOT_CHECKS_REQUIRED = 3;
+
+/** Spot checks required to Save: 3, or fewer when the lot has fewer good (non-rejected) items. */
+export const spotsNeeded = (l: Lot): number =>
+  Math.min(SPOT_CHECKS_REQUIRED, l.parts.filter((p, k) => !!p && p.r === 'OK' && !supRejected(l, k)).length);
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -394,7 +398,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length,
+    ready: dec === b.length && spot >= spotNeed,
   };
 }
 

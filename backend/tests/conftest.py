@@ -58,6 +58,23 @@ def client():
     config.LOT_SCAN_LIMIT = 10_000
     config.LOT_CREATE_LIMIT = 10_000
 
+    # The app creates no accounts, so the tests make theirs in their own disposable database.
+    from backend.app.auth import hash_password
+    from backend.app.database import SessionLocal
+    from backend.app.models import User
+
+    db = SessionLocal()
+    try:
+        for username, password, full_name, role in (("yuvraj", "uv@123", "Yuvraj Singh", "admin"),
+                                                    ("rohit sharma", "rohit@123", "Rohit Sharma", "supervisor"),
+                                                    ("santosh", "santosh@123", "Santosh", "operator")):
+            if not db.query(User).filter(User.username == username).first():
+                db.add(User(username=username, full_name=full_name, password_hash=hash_password(password),
+                            role=role, is_active=True))
+        db.commit()
+    finally:
+        db.close()
+
     with TestClient(app) as c:
         yield c
 

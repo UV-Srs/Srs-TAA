@@ -34,7 +34,7 @@ def check_database():
         print(f"  -> Schema is at migration {revision}.")
 
         # Test querying tables
-        print("[2/3] Checking seeded data & roles...")
+        print("[2/3] Checking users, templates and batches...")
         db = SessionLocal()
         try:
             users = db.query(User).all()

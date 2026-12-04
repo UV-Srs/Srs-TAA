@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
+from backend.app import config
 from backend.app.database import get_db
 from backend.app.models import User, AuditLog
 from backend.app.notifications import send_notification
@@ -13,8 +14,8 @@ from backend.app.ratelimit import client_ip, login_guard, lockout_error
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 # Admins are alerted once when one username fails to sign in this many times within the window.
-FAILED_LOGIN_ALERT_AFTER = 5
-FAILED_LOGIN_WINDOW = timedelta(minutes=15)
+FAILED_LOGIN_ALERT_AFTER = config.FAILED_LOGIN_ALERT_AFTER
+FAILED_LOGIN_WINDOW = timedelta(seconds=config.LOGIN_WINDOW_SECONDS)
 
 
 def _record_failed_login(db: Session, username: str, known: User | None, reason: str) -> None:
