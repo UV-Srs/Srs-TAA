@@ -202,7 +202,7 @@ export const AdminUserManagement: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--line)]">
         <div>
           <h2>Team</h2>
-          <p className="sub mt-0.5">Manage operator and supervisor permissions, view activity, and team metrics</p>
+          <p className="sub mt-0.5">Manage user accounts and roles (admins, supervisors and operators), view activity, and team metrics</p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -228,6 +228,20 @@ export const AdminUserManagement: React.FC = () => {
             </button>
           )}
         </div>
+      </div>
+
+      {/* ── How many people hold each role ────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2 -mt-2" aria-label="Team size by role">
+        <span className="pill info sm" data-testid="count-admins">
+          {admins.length} admin{admins.length === 1 ? '' : 's'}
+        </span>
+        <span className="pill neutral sm" data-testid="count-supervisors">
+          {supervisors.length} supervisor{supervisors.length === 1 ? '' : 's'}
+        </span>
+        <span className="pill neutral sm" data-testid="count-operators">
+          {operators.length} operator{operators.length === 1 ? '' : 's'}
+        </span>
+        <span className="sub text-[12px]">{users.length} in total · {users.filter((u) => u.is_active).length} active</span>
       </div>
 
       {/* ── Status Message Banner ─────────────────────────────────────────── */}
@@ -362,7 +376,7 @@ export const AdminUserManagement: React.FC = () => {
 
       {/* ── 6.2 Operators Table (Flush Card) ───────────────────────────────── */}
       <div>
-        <div className="sv-label">OPERATORS</div>
+        <div className="sv-label">OPERATORS ({operators.length})</div>
         <div className="sv-card flush">
           <div className="overflow-x-auto">
             <table className="vt">
@@ -477,7 +491,7 @@ export const AdminUserManagement: React.FC = () => {
 
       {/* ── 6.3 Supervisors Table (Flush Card) ─────────────────────────────── */}
       <div>
-        <div className="sv-label">SUPERVISORS</div>
+        <div className="sv-label">SUPERVISORS ({supervisors.length})</div>
         <div className="sv-card flush">
           <div className="overflow-x-auto">
             <table className="vt">
@@ -575,6 +589,110 @@ export const AdminUserManagement: React.FC = () => {
                                   type="button"
                                   onClick={() => setDeletingUserId(u.user_id)}
                                   className="btn sm text-[var(--ng)] hover:border-[var(--ng)]"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Admins Table ───────────────────────────────────────────────────── */}
+      <div>
+        <div className="sv-label">ADMINS ({admins.length})</div>
+        <div className="sv-card flush">
+          <div className="overflow-x-auto">
+            <table className="vt">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {admins.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="p-6 text-center text-[var(--muted)]">
+                      No admins yet.
+                    </td>
+                  </tr>
+                ) : (
+                  admins.map((u) => {
+                    const isDeleting = deletingUserId === u.user_id;
+                    const lastAdmin = admins.length <= 1;
+
+                    return (
+                      <tr key={u.user_id}>
+                        <td>
+                          <div className="person-cell">
+                            <div className="person-avatar">
+                              {u.full_name.charAt(0)}
+                            </div>
+                            <div>
+                              <div className="font-semibold text-[var(--ink)]">{u.full_name}</div>
+                              <div className="text-[12px] text-[var(--muted)] mono">
+                                {u.username}{u.employee_id ? ` · ${u.employee_id}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {isDeleting ? (
+                          <td colSpan={2} className="text-right bg-[var(--ng-bg)]">
+                            <div className="flex items-center justify-end gap-2">
+                              <span className="text-xs font-semibold text-[var(--ng)]">
+                                Delete {u.full_name}?
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setDeletingUserId(null)}
+                                className="btn sm"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDelete(u)}
+                                className="btn danger sm"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        ) : (
+                          <>
+                            <td>
+                              {u.is_active ? (
+                                <span className="pill ok sm">Active</span>
+                              ) : (
+                                <span className="pill neutral sm">Inactive</span>
+                              )}
+                            </td>
+                            <td className="text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEdit(u)}
+                                  className="btn sm"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingUserId(u.user_id)}
+                                  disabled={lastAdmin}
+                                  title={lastAdmin ? 'At least one admin must remain' : undefined}
+                                  className="btn sm text-[var(--ng)] hover:border-[var(--ng)] disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
                                   Delete
                                 </button>

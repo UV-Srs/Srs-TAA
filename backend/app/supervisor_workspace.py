@@ -44,6 +44,9 @@ COMPLETED = {"APPROVED", "REJECTED"}
 # Fallback when a sheet has no value: the supervisor spot checks this many items the operator marked
 # good. Each sheet sets its own number (SheetTemplate.spot_check_count, edited by the admin).
 DEFAULT_SPOT_CHECKS = 5
+# A lot cannot be saved until the supervisor has spot-checked at least this many good items (fewer when the
+# lot has fewer good items), each with every dimension measured.
+SPOT_CHECKS_REQUIRED = 3
 
 
 def spot_limit(template: Optional["SheetTemplate"]) -> int:

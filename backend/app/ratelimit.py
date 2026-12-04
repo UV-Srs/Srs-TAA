@@ -11,7 +11,6 @@ The sign-in lockout is a security control and is enforced in both modes.
 """
 import ipaddress
 import logging
-import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -116,20 +115,8 @@ _windows = _Windows()
 # --------------------------------------------------------------------------------------------
 # Limits per route group: [(max requests, per seconds), ...]
 # --------------------------------------------------------------------------------------------
-GROUPS: Dict[str, List[Tuple[int, int]]] = {
-    "anonymous": [(120, 60)],                 # no valid token (per IP); the sign-in lockout is the real guard
-    "reads": [(300, 60)],
-    "writes": [(120, 60)],
-    "scan": [(60, 60), (10, 1)],              # /qr/resolve: 60/min, burst of 10 per second
-    "pending_scan": [(60, 60)],
-    "cell": [(300, 60)],                      # saving readings
-    "submit": [(20, 60)],                     # submit / review / sign
-    "upload": [(20, 60), (200, 86400)],
-    "export": [(10, 60)],
-    "admin_write": [(30, 60)],
-    "sync": [(10, 60)],
-}
-IP_CEILING = [(int(os.getenv("RATE_LIMIT_IP_PER_MIN", 3000)), 60)]  # whole address, see README
+GROUPS: Dict[str, List[Tuple[int, int]]] = {g: list(r) for g, r in config.RATE_LIMITS.items()}  # see config.py
+IP_CEILING = [(config.RATE_LIMIT_IP_PER_MIN, 60)]  # whole address, see README
 
 # (HTTP method, route path template) -> group. Anything not listed uses reads (GET) or writes.
 ROUTE_GROUPS: Dict[Tuple[str, str], str] = {
@@ -177,8 +164,8 @@ _report_lock = threading.Lock()
 _last_report: Dict[str, float] = {}
 _ip_strikes: Dict[str, Deque[float]] = defaultdict(deque)
 _ip_blocked_until: Dict[str, float] = {}
-STRIKES_BEFORE_BLOCK = 30     # over-limit hits from one address within 10 minutes ...
-BLOCK_SECONDS = 3600          # ... earns a one-hour block
+STRIKES_BEFORE_BLOCK = config.RATE_LIMIT_STRIKES_BEFORE_BLOCK   # over-limit hits from one address within 10 minutes ...
+BLOCK_SECONDS = config.RATE_LIMIT_BLOCK_SECONDS                  # ... earns a temporary block
 
 
 def _report(request: Request, group: str, key: str, ip: str, blocked: bool, user: Optional[str]):
@@ -237,7 +224,7 @@ def _too_many(retry_after: int, message: str):
 async def rate_limit_dependency(request: HTTPConnection):
     # HTTPConnection (not Request) so the same dependency can sit on the whole app, WebSocket route included.
     # The live-update socket has its own connection and message caps in main.py.
-    if request.scope.get("type") != "http":
+    if request.scope.get("type") != "http" or not config.RATE_LIMIT_ENABLED:
         return
     route = request.scope.get("route")
     template = getattr(route, "path", request.url.path)
@@ -286,7 +273,7 @@ async def rate_limit_dependency(request: HTTPConnection):
 def ip_ceiling_exceeded(ip: str) -> int:
     """Seconds to wait when this whole address is over the ceiling (0 = fine). Enforce mode only."""
     allowed, _, retry = _windows.hit(f"ip:{ip}:ceiling", IP_CEILING)
-    if allowed or config.RATE_LIMIT_MODE != "enforce":
+    if allowed or config.RATE_LIMIT_MODE != "enforce" or not config.RATE_LIMIT_ENABLED:
         return 0
     return retry
 
@@ -294,10 +281,10 @@ def ip_ceiling_exceeded(ip: str) -> int:
 # --------------------------------------------------------------------------------------------
 # Sign-in lockout (enforced in both modes)
 # --------------------------------------------------------------------------------------------
-LOGIN_MAX_FAILS = 5
-LOGIN_IP_MAX_FAILS = 20
-LOGIN_WINDOW = 15 * 60
-LOGIN_LOCKS = [60, 300, 900]   # 1 min, 5 min, 15 min, growing with each repeat
+LOGIN_MAX_FAILS = config.LOGIN_MAX_FAILS
+LOGIN_IP_MAX_FAILS = config.LOGIN_IP_MAX_FAILS
+LOGIN_WINDOW = config.LOGIN_WINDOW_SECONDS
+LOGIN_LOCKS = config.LOGIN_LOCK_SECONDS   # grows with each repeat (default 1, 5, 15 minutes)
 
 
 class LoginGuard:

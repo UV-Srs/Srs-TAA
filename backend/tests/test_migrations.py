@@ -81,7 +81,7 @@ def test_alembic_and_checks_load_without_the_app_engine():
     """Importing what Alembic needs must not import main, the engine, or run create_all / seeding."""
     code = (
         "import sys, backend.app.migrations_check, backend.app.models;"
-        "bad=[m for m in ('backend.app.main','backend.app.database','backend.app.seed_data') if m in sys.modules];"
+        "bad=[m for m in ('backend.app.main','backend.app.database') if m in sys.modules];"
         "print('LOADED:',bad); sys.exit(1 if bad else 0)"
     )
     env = {**os.environ}
@@ -193,13 +193,13 @@ def test_app_refuses_to_start_on_an_unstamped_existing_database(scratch_db):
         assert c.execute(text("SELECT count(*) FROM users")).scalar() == 1, "and must not seed or change data"
 
 
-def test_app_starts_on_a_migrated_database_and_seeds_after_migration(scratch_db, monkeypatch):
+def test_app_starts_on_a_migrated_database_and_adds_no_data(scratch_db, monkeypatch):
     url = scratch_db()
     run_alembic(monkeypatch, url, "upgrade", "head")
     r = import_app(url)
     assert r.returncode == 0, r.stderr + r.stdout
     with create_engine(url).connect() as c:
-        assert c.execute(text("SELECT count(*) FROM users")).scalar() == 3  # the three demo users
+        assert c.execute(text("SELECT count(*) FROM users")).scalar() == 0  # the app inserts no users or any other data
 
 
 def test_verify_states(scratch_db, monkeypatch):

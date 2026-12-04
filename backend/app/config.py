@@ -65,3 +65,53 @@ WS_MAX_CONNECTIONS_PER_USER = int(os.getenv("WS_MAX_CONNECTIONS_PER_USER", 5))
 # open (operators, supervisors) or create (admins) per day. The day resets at midnight India time.
 LOT_SCAN_LIMIT = int(os.getenv("LOT_SCAN_LIMIT", 2))
 LOT_CREATE_LIMIT = int(os.getenv("LOT_CREATE_LIMIT", 2))
+
+
+# --- Rate limits (all tunable from the environment; the values below are the defaults) ---
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        raise RuntimeError(f"{name} must be a whole number, got {raw!r}")
+
+
+def _rules(name: str, default: str) -> list:
+    """'60/60,10/1' -> [(60, 60), (10, 1)]: max requests / per seconds, every pair must hold."""
+    raw = os.getenv(name, "").strip() or default
+    try:
+        rules = [(int(a), int(b)) for a, b in (p.strip().split("/") for p in raw.split(","))]
+        if not rules or any(n < 1 or s < 1 for n, s in rules):
+            raise ValueError
+        return rules
+    except ValueError:
+        raise RuntimeError(f"{name} must look like '60/60' or '60/60,10/1' (requests/seconds), got {raw!r}")
+
+
+RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() != "false"
+RATE_LIMIT_IP_PER_MIN = _int("RATE_LIMIT_IP_PER_MIN", 3000)
+# Per route group, per user (per address for visitors without a login): RATE_LIMIT_<GROUP>=requests/seconds[,...]
+DEFAULT_RATE_LIMITS = {
+    "anonymous": "120/60",         # no valid token (per address); the sign-in lockout is the real guard
+    "reads": "300/60",
+    "writes": "120/60",
+    "scan": "60/60,10/1",          # /qr/resolve: 60 a minute, burst of 10 a second
+    "pending_scan": "60/60",
+    "cell": "300/60",              # saving readings
+    "submit": "20/60",             # submit / review / sign
+    "upload": "20/60,200/86400",
+    "export": "10/60",
+    "admin_write": "30/60",
+    "sync": "10/60",
+}
+RATE_LIMITS = {g: _rules(f"RATE_LIMIT_{g.upper()}", d) for g, d in DEFAULT_RATE_LIMITS.items()}
+
+# Sign-in lockout: failures per username+address / per address inside the window, then locks that grow.
+LOGIN_MAX_FAILS = _int("LOGIN_MAX_FAILS", 5)
+LOGIN_IP_MAX_FAILS = _int("LOGIN_IP_MAX_FAILS", 20)
+LOGIN_WINDOW_SECONDS = _int("LOGIN_WINDOW_SECONDS", 15 * 60)
+LOGIN_LOCK_SECONDS = [int(v) for v in os.getenv("LOGIN_LOCK_SECONDS", "60,300,900").split(",") if v.strip()]
+FAILED_LOGIN_ALERT_AFTER = _int("FAILED_LOGIN_ALERT_AFTER", 5)   # admins are alerted after this many failures
+# Temporary block of a visitor address: this many over-limit hits in 10 minutes earns it.
+RATE_LIMIT_STRIKES_BEFORE_BLOCK = _int("RATE_LIMIT_STRIKES_BEFORE_BLOCK", 30)
+RATE_LIMIT_BLOCK_SECONDS = _int("RATE_LIMIT_BLOCK_SECONDS", 3600)
