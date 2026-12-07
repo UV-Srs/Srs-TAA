@@ -41,7 +41,14 @@ class SheetTemplate(Base):
     external_barcode = Column(String(255), nullable=True)
     is_default = Column(Boolean, nullable=False, default=False)
     # How many good items the supervisor must spot check per lot (admin-editable per sheet, e.g. 5 or 10).
-    spot_check_count = Column(Integer, nullable=False, default=5, server_default="5")
+    # Rules (admin Templates screen). spot_check_count: measured spot checks the supervisor must do per lot.
+    spot_check_count = Column(Integer, nullable=False, default=3, server_default="3")
+    # Standard parts per lot; pre-filled when a batch is created.
+    lot_size = Column(Integer, nullable=False, default=250, server_default="250")
+    # Sample parts measured for every supervisor dimension (None: each dimension keeps its own count).
+    samples_per_lot = Column(Integer, nullable=True)
+    # Free text, e.g. "Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10)."
+    frequency = Column(String(500), nullable=True)
     created_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

@@ -1,8 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { User } from '../types';
-import {
-  LayoutGrid, Users, ClipboardList, PlusCircle, ShieldCheck, ScanLine
-} from 'lucide-react';
 
 interface SidebarProps {
   user: User;
@@ -11,94 +8,48 @@ interface SidebarProps {
   onHoldCount?: number;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
-  user,
-  activeTab,
-  setActiveTab,
-  onHoldCount = 0,
-}) => {
+/* Icons drawn as in the reference design (24px grid, 1.6 stroke). */
+const ICONS: Record<string, React.ReactNode> = {
+  dashboard: <path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />,
+  users: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20c.5-3.5 3-5.5 6-5.5s5.5 2 6 5.5M16 4.5a3.2 3.2 0 0 1 0 6.3M18.5 14.8c1.5.8 2.4 2.6 2.6 5.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />,
+  builder: <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+  sheet: <path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+  audit: <path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6M10 8h2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />,
+};
+
+/** Admin left navigation (reference: nav.svnav2). Collapses to an icon rail below 1100px. */
+export const Sidebar: React.FC<SidebarProps> = ({ user, activeTab, setActiveTab, onHoldCount = 0 }) => {
   const isAdmin = user.role === 'admin';
 
-  // The sidebar is pinned just below the sticky top header, so it stays put while the
-  // page scrolls. The header height is measured (not hard-coded) so it stays correct
-  // if the header wraps or changes size on small screens.
-  const [headerH, setHeaderH] = useState(58);
-  useEffect(() => {
-    const header = document.querySelector('header');
-    if (!header) return;
-    const measure = () => setHeaderH(Math.round(header.getBoundingClientRect().height));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(header);
-    return () => ro.disconnect();
-  }, []);
-
-  const navItems = [
-    ...(isAdmin
-      ? [
-          { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-          { id: 'scan', label: 'Scan', icon: ScanLine },
-          { id: 'users', label: 'Team', icon: Users },
-          { id: 'sheet', label: 'Lots', icon: ClipboardList, badge: onHoldCount > 0 ? onHoldCount : null },
-          { id: 'builder', label: 'Templates', icon: PlusCircle },
-          { id: 'audit', label: 'Audit', icon: ShieldCheck },
-        ]
-      : [
-          { id: 'sheet', label: 'Lots', icon: ClipboardList, badge: onHoldCount > 0 ? onHoldCount : null },
-        ]),
-  ];
+  const navItems: { id: string; label: string; badge?: number }[] = isAdmin
+    ? [
+        { id: 'dashboard', label: 'Dashboard' },
+        { id: 'users', label: 'Team' },
+        { id: 'builder', label: 'Templates' },
+        { id: 'sheet', label: 'Lots', badge: onHoldCount },
+        { id: 'audit', label: 'Audit logs' },
+      ]
+    : [{ id: 'sheet', label: 'Lots', badge: onHoldCount }];
 
   return (
-    <nav
-      className="svnav2 sticky self-start overflow-y-auto overflow-x-hidden w-[72px] sm:w-[84px] lg:w-[220px] shrink-0 bg-[var(--surface)] border-r border-[var(--line)] p-3 lg:p-4.5 flex flex-col gap-1 transition-all no-print select-none"
-      style={{ top: headerH, height: `calc(100dvh - ${headerH}px)` }}
-      aria-label="Admin Navigation"
-    >
-      {/* Section Heading: ADMIN (uppercase small muted) */}
-      <div className="hidden lg:block px-3 py-2 text-[11px] font-semibold text-[var(--muted)] uppercase tracking-[0.07em]">
-        {isAdmin ? 'Admin' : 'Menu'}
-      </div>
-
-      {/* Nav items */}
-      <div className="flex flex-col gap-1">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          // Lots stays active while inspecting a lot (tab === 'sheet')
-          const isActive = activeTab === item.id;
-
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`relative min-h-[48px] px-3 py-2.5 rounded-[12px] flex items-center gap-3 transition-colors text-left font-medium text-[15px] cursor-pointer ${
-                isActive
-                  ? 'bg-[var(--accent-soft)] text-[var(--primary)] font-semibold'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface2)]'
-              }`}
-              title={item.label}
-            >
-              <Icon className="w-5 h-5 shrink-0" />
-
-              {/* Label (hidden on collapsed icon rail, shown on lg+) */}
-              <span className="hidden lg:inline truncate">{item.label}</span>
-
-              {/* Amber count badge for On Hold lots on the Lots tab */}
-              {item.badge !== null && item.badge !== undefined && item.badge > 0 && (
-                <span className="pill warn sm font-semibold ml-auto hidden lg:inline-flex">
-                  {item.badge}
-                </span>
-              )}
-
-              {/* Mobile badge indicator */}
-              {item.badge !== null && item.badge !== undefined && item.badge > 0 && (
-                <span className="lg:hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--warn)] ring-2 ring-[var(--surface)]" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+    <nav className="svnav2 no-print" aria-label={isAdmin ? 'Admin' : 'Menu'}>
+      <div className="nv-sec">{isAdmin ? 'Admin' : 'Menu'}</div>
+      {navItems.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          className={activeTab === item.id ? 'on' : ''}
+          aria-current={activeTab === item.id ? 'page' : undefined}
+          onClick={() => setActiveTab(item.id)}
+          title={item.label}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">{ICONS[item.id]}</svg>
+          <span>{item.label}</span>
+          {!!item.badge && item.badge > 0 && (
+            <em className="nb warnb" aria-label={`${item.badge} on hold`}>{item.badge}</em>
+          )}
+        </button>
+      ))}
     </nav>
   );
 };

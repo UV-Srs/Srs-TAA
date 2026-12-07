@@ -1,19 +1,38 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fmtDateIST } from '../lib/time';
 import {
-  fetchProgressDashboard, createBatch, fetchSheets, getExportUrl,
-  downloadBatchReport, handleReportDownloadClick
+  apiRequest, fetchProgressDashboard, createBatch, fetchSheets, getExportUrl,
+  downloadBatchReport, handleReportDownloadClick, resolveQR,
 } from '../api';
 import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
-import {
-  Plus, ExternalLink, Printer, RefreshCw, AlertCircle, Search, Filter
-} from 'lucide-react';
+import { Plus, ExternalLink, Printer, AlertCircle, Download } from 'lucide-react';
 import { PrintLabelModal } from '../components/PrintLabelModal';
+import { CameraScanModal } from '../supervisor/components/CameraScanModal';
+import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
+import { doneN, itemById, lotTs, spotsOf, stats } from '../supervisor/logic/rules';
+import { shortName, waitTxt } from '../supervisor/logic/format';
+import '../admin/dashboard.css';
+import { DateField } from '../admin/DateField';
 
+/**
+ * Admin dashboard: the reference design's "Team overview" (admDashboard in the LotSure v2 HTML):
+ * period filter, scan card, KPIs, parts per day, most failed checks, lot pipeline, supervisor
+ * decisions, needs attention, operators and supervisors. The numbers come from the live lot data
+ * (/api/supervisor/workspace, the same data the supervisor screens use; read-only).
+ * Below it: the lots table with New batch, print label and PDF report (existing admin functions).
+ */
 interface AdminDashboardProps {
   onSelectBatch: (batchId: number) => void;
   onFilterLots?: (statusFilter: string) => void;
+  /** Scan card: a registered lot was scanned / typed. */
+  onBatchResolved: (batchId: number) => void;
+  /** Scan card: a template QR / barcode was scanned. */
+  onTemplateResolved: (sheetId: string) => void;
+  /** Scan card: the code isn't registered yet, offer to create a batch for it. */
+  onUnregistered: (code: string) => void;
+  /** "View all ›" on the operators / supervisors cards. */
+  onOpenTeam: () => void;
 }
 
 type StatusFilter = 'all' | 'registered' | 'operator' | 'supervisor' | 'onhold' | 'completed';
@@ -37,11 +56,81 @@ interface LotItem {
   updated_short: string;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch }) => {
+/* ---------- reference helpers (admin section of the HTML) ---------- */
+const ST_LBL: Record<ProtoStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
+const ST_CLS: Record<ProtoStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const ms = (iso: string | null | undefined): number | null => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? null : t;
+};
+const dayKey = (t: number) => { const x = new Date(t); return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+const dLbl = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const niceMax = (v: number) => {
+  if (v <= 4) return 4;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  const n = v / p;
+  return (n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+};
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
+
+interface BarRow { label: string; v: number; tip: string }
+
+/** Reference vBars(): vertical bar chart drawn as SVG. */
+const VBars: React.FC<{ rows: BarRow[]; aria: string; empty: string }> = ({ rows, aria, empty }) => {
+  const W = 560, H = 200, L = 40, R = 8, T = 12, B = 30, iw = W - L - R, ih = H - T - B;
+  if (!rows.length) return <p className="sub dz-empty">{empty}</p>;
+  const mx = niceMax(Math.max(...rows.map((r) => r.v), 1));
+  const bw = Math.min(44, (iw / rows.length) * 0.6);
+  const step = iw / rows.length;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="dz-svg" role="img" aria-label={aria}>
+      {[0, 0.5, 1].map((f) => {
+        const y = T + ih - ih * f;
+        return (
+          <g key={f}>
+            <line x1={L} x2={W - R} y1={y} y2={y} className="dz-grid" />
+            <text x={L - 8} y={y + 4} className="dz-ax" textAnchor="end">{Math.round(mx * f)}</text>
+          </g>
+        );
+      })}
+      {rows.map((r, i) => {
+        const h = Math.max(r.v ? 2 : 0, (ih * r.v) / mx);
+        const x = L + step * i + (step - bw) / 2;
+        const y = T + ih - h;
+        const rad = Math.min(4, h);
+        return (
+          <g key={i} className="dz-hit" data-tip={r.tip}>
+            <rect x={L + step * i} y={T} width={step} height={ih} fill="transparent" />
+            <path d={`M${x},${T + ih} V${y + rad} Q${x},${y} ${x + rad},${y} H${x + bw - rad} Q${x + bw},${y} ${x + bw},${y + rad} V${T + ih} Z`} className="dz-bar" />
+            <text x={x + bw / 2} y={H - 10} className="dz-ax" textAnchor="middle">{r.label}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam,
+}) => {
   const [data, setData] = useState<any>(null);
+  const [ws, setWs] = useState<Workspace | null>(null);
   const [sheets, setSheets] = useState<SheetTemplate[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Period (reference admPeriodBar). Default: the last 30 days up to today.
+  const [from, setFrom] = useState<string>(() => isoDay(new Date(Date.now() - 29 * 864e5)));
+  const [to, setTo] = useState<string>(() => isoDay(new Date()));
+
+  // Scan card (reference scanBar)
+  const [scanText, setScanText] = useState('');
+  const [scanErr, setScanErr] = useState('');
+  const [scanBusy, setScanBusy] = useState(false);
+  const [camOpen, setCamOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('all');
@@ -54,7 +143,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
 
   const [printSheetId, setPrintSheetId] = useState<string | null>(null);
 
-  const tableRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Only the newest request may update the screen, so a slow older answer can't overwrite a newer one.
   const requestSeq = useRef(0);
@@ -67,12 +156,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
         setIsLoading(true);
         setErrorMsg(null);
       }
-      const [prog, sList] = await Promise.all([
+      const [prog, sList, wsp] = await Promise.all([
         fetchProgressDashboard().catch(() => null),
         fetchSheets().catch(() => null),
+        apiRequest<Workspace>('/api/supervisor/workspace').catch(() => null),
       ]);
       if (seq !== requestSeq.current) return;
       if (prog || !silent) setData(prog);
+      if (wsp || !silent) setWs(wsp);
       if (sList) {
         setSheets(sList);
         setSelectedSheetId((cur) => cur || (sList.length > 0 ? sList[0].sheet_id : ''));
@@ -110,6 +201,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
     };
   }, []);
 
+  // Chart tooltips (reference #ctip): any element with data-tip inside the dashboard.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let tip: HTMLDivElement | null = null;
+    const pos = (e: PointerEvent) => {
+      if (!tip) return;
+      tip.style.left = `${Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8)}px`;
+      tip.style.top = `${e.clientY - tip.offsetHeight - 12}px`;
+    };
+    const over = (e: PointerEvent) => {
+      const h = (e.target as Element | null)?.closest?.('[data-tip]') as HTMLElement | null;
+      if (!h || !root.contains(h)) return;
+      if (!tip) {
+        tip = document.createElement('div');
+        tip.id = 'ctip';
+        tip.setAttribute('role', 'tooltip');
+        root.appendChild(tip);
+      }
+      tip.textContent = h.dataset.tip || '';
+      tip.classList.add('on');
+      h.classList.add('hov');
+      pos(e);
+    };
+    const move = (e: PointerEvent) => { if (tip?.classList.contains('on')) pos(e); };
+    const out = (e: PointerEvent) => {
+      const h = (e.target as Element | null)?.closest?.('[data-tip]');
+      if (h) { h.classList.remove('hov'); tip?.classList.remove('on'); }
+    };
+    const hide = () => tip?.classList.remove('on');
+    root.addEventListener('pointerover', over);
+    root.addEventListener('pointermove', move);
+    root.addEventListener('pointerout', out);
+    document.addEventListener('scroll', hide, true);
+    return () => {
+      root.removeEventListener('pointerover', over);
+      root.removeEventListener('pointermove', move);
+      root.removeEventListener('pointerout', out);
+      document.removeEventListener('scroll', hide, true);
+      tip?.remove();
+    };
+  }, [isLoading]);
+
+  /** Scan card / type-in box: same lookup as the old admin Scan tab. */
+  const openCode = async (raw: string) => {
+    const code = raw.trim();
+    if (!code) { setScanErr('Scan a barcode or type its number.'); return; }
+    setScanErr('');
+    setScanBusy(true);
+    try {
+      const res = await resolveQR(code);
+      if (res.batch_id) { setScanText(''); onBatchResolved(res.batch_id); return; }
+      if (res.sheet_id) { setScanText(''); onTemplateResolved(res.sheet_id); return; }
+      setScanErr(`Nothing found for “${code}”.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('NOT_REGISTERED') || msg.includes("isn't registered") || msg.includes('404')) {
+        setScanText('');
+        onUnregistered(code);
+        return;
+      }
+      setScanErr(msg || 'Could not find a checksheet for this code.');
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSheetId || !lotNumber) return;
@@ -140,8 +298,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
       else if (['OPERATOR_APPROVED', 'SUPERVISOR_IN_PROGRESS'].includes(b.status)) category = 'supervisor';
       else if (['OPERATOR_IN_PROGRESS', 'op_progress'].includes(b.status)) category = 'operator';
 
-      const shortDate = fmtDateIST(b.updated_at || b.created_at);
-
       return {
         batch_id: b.batch_id,
         lot_number: b.lot_number,
@@ -158,29 +314,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
         items_checked: typeof b.items_checked === 'number' ? b.items_checked : 0,
         rev: b.round || 1,
         updated_at: b.updated_at || b.created_at,
-        updated_short: shortDate,
+        updated_short: fmtDateIST(b.updated_at || b.created_at),
       };
     });
   }, [data]);
-
-  // ── KPI Calculations (real data only, 0 when empty) ──────────────────────
-  const lotsInspected = allLots.filter((l) => l.status_category !== 'registered').length;
-  // Items actually checked (from the server), and overall bad items after the supervisor's review.
-  const itemsChecked = allLots.reduce((sum, l) => sum + (l.items_checked || 0), 0);
-  const badItemsFound = allLots.reduce(
-    (sum, l) => sum + (typeof l.ng_count === 'number' ? l.ng_count : 0), 0
-  );
-  const badRate = itemsChecked > 0 ? ((badItemsFound / itemsChecked) * 100).toFixed(2) : '0.00';
-
-  const lotsReviewed = allLots.filter((l) => ['completed', 'onhold'].includes(l.status_category)).length;
-  const approvedDecisions = allLots.filter((l) => l.status === 'APPROVED').length;
-  const rejectedDecisions = allLots.filter((l) => l.status === 'REJECTED').length;
-  const onHoldDecisions = allLots.filter((l) => l.status_category === 'onhold').length;
-  const totalDecisions = approvedDecisions + rejectedDecisions + onHoldDecisions;
-
-  const beingInspectedCount = allLots.filter((l) => l.status_category === 'operator').length;
-  const waitingSupervisorCount = allLots.filter((l) => l.status_category === 'supervisor').length;
-  const onHoldCount = allLots.filter((l) => l.status_category === 'onhold').length;
 
   const displayedLots = useMemo<LotItem[]>(() => {
     return allLots.filter((lot) => {
@@ -198,481 +335,512 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onSelectBatch })
     });
   }, [allLots, selectedStatus, searchQuery]);
 
-  const handleStatusAttentionClick = (status: StatusFilter) => {
-    setSelectedStatus(status);
-    if (tableRef.current) {
-      tableRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  };
-
   const handleBarcodeSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      const exactMatch = allLots.find(
-        (l) => l.lot_number.toLowerCase() === searchQuery.trim().toLowerCase()
-      );
+      const exactMatch = allLots.find((l) => l.lot_number.toLowerCase() === searchQuery.trim().toLowerCase());
       if (exactMatch) onSelectBatch(exactMatch.batch_id);
     }
   };
 
+  /* ---------- Team overview numbers (reference admDashboard + teamNums) ---------- */
+  const view = useMemo(() => {
+    const lotsAll = ws?.lots ?? [];
+    const users = ws?.users ?? [];
+    const f = from ? Date.parse(`${from}T00:00:00`) : -Infinity;
+    const t = to ? Date.parse(`${to}T23:59:59`) : Infinity;
+    const inPeriod = (d: number | null) => d != null && d >= f && d <= t;
+    const opAt = (l: Lot) => ms(l.op?.at);
+    const supAt = (l: Lot) => ms(l.sup?.at);
+    const ngOf = (l: Lot) => l.parts.filter(isBadPart).length;
+    const st = (l: Lot) => (ws ? stats(ws, l) : { bad: [] as unknown[] });
+
+    const lots = lotsAll.filter((l) => l.op && inPeriod(opAt(l)));
+    const items = lots.reduce((a, l) => a + l.qty, 0);
+    const bad = lots.reduce((a, l) => a + ngOf(l), 0);
+    const done = lotsAll.filter((l) => l.status === 'completed' && l.sup && inPeriod(supAt(l)));
+    const wait = lotsAll.filter((l) => l.status === 'supervisor').sort((a, b) => lotTs(a) - lotTs(b));
+    const insp = lotsAll.filter((l) => l.status === 'operator');
+
+    // parts per day (operator submit date), last 10 days with data
+    const byDay: Record<number, { items: number; bad: number; lots: number }> = {};
+    lots.forEach((l) => {
+      const k = dayKey(opAt(l) as number);
+      const o = byDay[k] || (byDay[k] = { items: 0, bad: 0, lots: 0 });
+      o.items += l.qty; o.bad += ngOf(l); o.lots++;
+    });
+    const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).slice(-10);
+    const itemRows: BarRow[] = days.map((k) => ({
+      label: dLbl(k), v: byDay[k].items,
+      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} parts in ${plural(byDay[k].lots, 'lot')}`,
+    }));
+
+    // pipeline (all lots, right now)
+    const pipe = ([['operator', 'Inspecting', 'p-insp'], ['supervisor', 'With supervisor', 'p-wait'], ['onhold', 'On hold', 'p-cancel'], ['completed', 'Completed', 'p-done']] as const)
+      .map(([k, n, c]) => ({ k, n, c, v: lotsAll.filter((l) => l.status === k).length }));
+    const ptot = pipe.reduce((a, p) => a + p.v, 0) || 1;
+
+    // supervisor decisions on parts the operator marked bad
+    const rev = lotsAll.filter((l) => l.sup && (l.status === 'completed' || l.status === 'onhold') && inPeriod(supAt(l)));
+    const dec = (ls: Lot[], v: string) => ls.reduce((a, l) => a + l.parts.filter((p) => isBadPart(p) && p.disp === v).length, 0);
+    const ap = dec(rev, 'Approved');
+    const rj = dec(rev, 'Rejected');
+    const spots = rev.reduce((a, l) => a + spotsOf(l).length, 0);
+    const spotNg = rev.reduce((a, l) => a + spotsOf(l).filter((k) => l.spot[String(k)]?.r === 'NG').length, 0)
+      + rev.reduce((a, l) => a + Object.values(l.svd || {}).filter((x) => x?.d === 'Rejected').length, 0);
+    const dsum = ap + rj || 1;
+
+    // most failed checks (operator findings in the period)
+    const fc: Record<string, number> = {};
+    lots.forEach((l) => l.parts.forEach((p) => { if (isBadPart(p)) p.ng.forEach((n) => { fc[n.id] = (fc[n.id] || 0) + 1; }); }));
+    const top = Object.entries(fc).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const fmx = top.length ? top[0][1] : 1;
+    const checkName = (id: string) => (ws ? itemById(ws, id)?.t : undefined) || id;
+
+    // needs attention
+    const att: { l: Lot; iss: string; cls: string; d: string }[] = [];
+    wait.forEach((l) => { if (Date.now() - lotTs(l) > 4 * 3600e3) att.push({ l, iss: 'Waiting over 4 h', cls: 'warn', d: waitTxt(l.ts) }); });
+    lotsAll.filter((l) => (l.status === 'supervisor' || l.status === 'onhold') && st(l).bad.length).forEach((l) => {
+      const n = st(l).bad.length;
+      att.push({ l, iss: 'Out-of-spec readings', cls: 'ng', d: `${n} reading${n > 1 ? 's' : ''}` });
+    });
+    lotsAll.filter((l) => l.status === 'supervisor' && l.returnNote).forEach((l) => att.push({ l, iss: 'Reopened for correction', cls: 'info', d: l.returnNote || '' }));
+
+    // operators and supervisors (period numbers)
+    const opRows = users.filter((u) => u.role === 'operator').map((u) => {
+      const ls = lots.filter((l) => l.op?.by?.id === u.id);
+      const its = ls.reduce((a, l) => a + l.qty, 0);
+      const b = ls.reduce((a, l) => a + ngOf(l), 0);
+      const cur = lotsAll.find((l) => l.status === 'operator' && l.opBy?.id === u.id);
+      return { id: u.id, n: shortName(u.name), lots: ls.length, items: its, bad: b, rate: its ? (b / its) * 100 : 0, cur };
+    });
+    const supRows = users.filter((u) => u.role === 'supervisor').map((u) => {
+      const ls = rev.filter((l) => l.sup?.by?.id === u.id);
+      return { id: u.id, n: shortName(u.name), lots: ls.length, ap: dec(ls, 'Approved'), rj: dec(ls, 'Rejected'), oos: ls.reduce((a, l) => a + st(l).bad.length, 0) };
+    });
+
+    return { lots, items, bad, done, wait, insp, days, itemRows, pipe, ptot, rev, ap, rj, spots, spotNg, dsum, top, fmx, checkName, att, opRows, supRows };
+  }, [ws, from, to]);
+
   if (isLoading) {
     return (
-      <div className="py-24 text-center">
-        <div className="w-7 h-7 border-2 border-[var(--line2)] border-t-[var(--primary)] rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-sm text-[var(--muted)]">Loading dashboard...</p>
+      <div className="sv-page dzpage">
+        <div className="adm-loading">
+          <div className="adm-spin" />
+          Loading dashboard…
+        </div>
       </div>
     );
   }
 
-  const hasNoBatches = allLots.length === 0;
+  const v = view;
+  const onHoldInPeriod = v.rev.length - v.done.length;
+
+  const statusPill = (statusCat: StatusFilter) => {
+    switch (statusCat) {
+      case 'completed': return <span className="pill ok">Completed</span>;
+      case 'onhold': return <span className="pill warn">On hold</span>;
+      case 'supervisor': return <span className="pill warn">With supervisor</span>;
+      case 'operator': return <span className="pill info">Inspecting</span>;
+      default: return <span className="pill neutral">Not scanned</span>;
+    }
+  };
 
   return (
-    <div className="space-y-5 sm:space-y-6">
-      {/* ── Page Header ─────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line)]">
-        <div>
-          <h2>Dashboard</h2>
-          <p className="sub mt-0.5">Shop-floor inspection metrics and real-time lot status</p>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={() => loadDashboard()} className="btn sm" title="Refresh">
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-          <button onClick={() => setIsNewBatchOpen(true)} className="btn primary sm">
-            <Plus className="w-4 h-4" />
-            <span>New Batch</span>
-          </button>
+    <div className="sv-page dzpage" ref={rootRef}>
+      {/* ── Title + period (reference sv-hello + admPeriodBar) ── */}
+      <div className="sv-hello">
+        <h2>Team overview</h2>
+        <div className="drange">
+          <label htmlFor="afrom" className="sub">From</label>
+          <DateField id="afrom" label="From date" value={from} max={to || undefined} onChange={setFrom} />
+          <label htmlFor="ato" className="sub">to</label>
+          <DateField id="ato" label="To date" value={to} min={from || undefined} onChange={setTo} />
         </div>
       </div>
 
       {errorMsg && (
-        <div className="border border-[var(--ng)] bg-[var(--ng-bg)] text-[var(--ng)] p-3 rounded-xl text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="errmsg">
+          <AlertCircle className="w-4 h-4" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* ── Empty State ──────────────────────────────────────────────────── */}
-      {hasNoBatches ? (
-        <div className="sv-card flex flex-col items-center justify-center py-16 text-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-[var(--surface2)] flex items-center justify-center">
-            <Plus className="w-6 h-6 text-[var(--muted)]" />
+      {/* ── Scan card (reference scanBar) ── */}
+      <div className="home-top dashscan">
+        <button type="button" className="scancard" onClick={() => { setScanErr(''); setCamOpen(true); }} aria-label="Scan a barcode with the camera">
+          <span className="beam" aria-hidden="true"><span /></span>
+          <span>
+            <span className="ready"><i />Ready to scan</span>
+            <h2>Scan a lot</h2>
+            <span className="sub">The lot opens with its status or report.</span>
+          </span>
+        </button>
+        <div className="home-type">
+          <form className="typebox" onSubmit={(e) => { e.preventDefault(); openCode(scanText); }}>
+            <input
+              className="mono"
+              placeholder="Or enter the barcode number"
+              value={scanText}
+              onChange={(e) => setScanText(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="characters"
+              aria-label="Barcode number"
+            />
+            <button type="submit" className="btn primary" disabled={scanBusy}>Open</button>
+          </form>
+          {scanErr && <p className="err scanerr">{scanErr}</p>}
+        </div>
+      </div>
+
+      {/* ── KPIs ── */}
+      <div className="dz-kpis">
+        <div className="dz-kpi">
+          <span className="dz-kl">Lots inspected</span>
+          <b>{v.lots.length}</b>
+          <span className="dz-ks">{v.insp.length} being inspected now</span>
+        </div>
+        <div className="dz-kpi">
+          <span className="dz-kl">Parts checked</span>
+          <b>{v.items.toLocaleString('en-IN')}</b>
+          <span className="dz-ks">{v.bad} bad part{v.bad === 1 ? '' : 's'} found</span>
+        </div>
+        <div className="dz-kpi">
+          <span className="dz-kl">Lots completed</span>
+          <b>{v.done.length}</b>
+          <span className="dz-ks">{onHoldInPeriod ? `${onHoldInPeriod} on hold, ` : ''}{v.spots} spot checks</span>
+        </div>
+        <div className={`dz-kpi ${v.wait.length ? 'warn' : ''}`}>
+          <span className="dz-kl">Waiting for supervisor</span>
+          <b>{v.wait.length}</b>
+          <span className="dz-ks">{v.wait.length ? `Oldest ${waitTxt(v.wait[0].ts).replace('waiting ', '')}` : 'Nothing waiting'}</span>
+        </div>
+      </div>
+
+      {/* ── Parts per day + most failed checks ── */}
+      <div className="dz-row">
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Parts inspected per day</h3>
+            <span className="sub">Last {v.days.length} working day{v.days.length === 1 ? '' : 's'}</span>
           </div>
-          <div>
-            <p className="font-semibold text-[var(--ink)] text-sm">No batches yet</p>
-            <p className="text-xs text-[var(--muted)] mt-1">
-              Create a new batch or scan a barcode to get started.
-            </p>
+          <VBars rows={v.itemRows} aria="Parts inspected per day" empty="No inspections in this period." />
+        </section>
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Most failed checks</h3>
+            <span className="sub">Operator findings in this period</span>
           </div>
-          <button onClick={() => setIsNewBatchOpen(true)} className="btn primary sm mt-2">
+          {v.top.length ? (
+            <div className="dz-hb">
+              {v.top.map(([id, n]) => (
+                <div key={id} className="dz-hbr" data-tip={`${v.checkName(id)}: ${n} time${n > 1 ? 's' : ''}`}>
+                  <span>{v.checkName(id)}</span>
+                  <span className="dz-hbt"><i style={{ width: `${(n / v.fmx) * 100}%` }} /></span>
+                  <b>{n}</b>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="sub dz-empty">No failed checks in this period.</p>
+          )}
+        </section>
+      </div>
+
+      {/* ── Lot pipeline + supervisor decisions ── */}
+      <div className="dz-row">
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Lot pipeline</h3>
+            <span className="sub">All lots, right now</span>
+          </div>
+          <div className="dz-stack" role="img" aria-label="Lots by status">
+            {v.pipe.some((p) => p.v)
+              ? v.pipe.filter((p) => p.v).map((p) => (
+                  <i key={p.k} className={p.c} style={{ flex: p.v }} data-tip={`${p.n}: ${plural(p.v, 'lot')}`} />
+                ))
+              : <i className="p-none" style={{ flex: 1 }} />}
+          </div>
+          <ul className="dz-legend">
+            {v.pipe.map((p) => (
+              <li key={p.k}><i className={p.c} /><span>{p.n}</span><b>{p.v}</b><em>{Math.round((p.v / v.ptot) * 100)}%</em></li>
+            ))}
+          </ul>
+        </section>
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Supervisor decisions</h3>
+            <span className="sub">On parts the operator marked bad</span>
+          </div>
+          <div className="dz-stack" role="img" aria-label="Supervisor decisions">
+            {v.ap > 0 && <i className="p-done" style={{ flex: v.ap }} data-tip={`Approved: ${v.ap}`} />}
+            {v.rj > 0 && <i className="p-rej" style={{ flex: v.rj }} data-tip={`Rejected: ${v.rj}`} />}
+            {v.ap + v.rj === 0 && <i className="p-none" style={{ flex: 1 }} />}
+          </div>
+          <ul className="dz-legend">
+            <li><i className="p-done" /><span>Approved (changed to good)</span><b>{v.ap}</b><em>{Math.round((v.ap / v.dsum) * 100)}%</em></li>
+            <li><i className="p-rej" /><span>Rejected (confirmed bad)</span><b>{v.rj}</b><em>{Math.round((v.rj / v.dsum) * 100)}%</em></li>
+            <li><i className="p-spot" /><span>Spot checks done</span><b>{v.spots}</b><em /></li>
+            <li><i className="p-rej" /><span>Problems found by supervisor</span><b>{v.spotNg}</b><em /></li>
+          </ul>
+        </section>
+      </div>
+
+      {/* ── Needs attention ── */}
+      <section className="dz-card">
+        <div className="dz-h">
+          <h3>Needs attention</h3>
+          <span className="sub">{v.att.length ? `${v.att.length} item${v.att.length > 1 ? 's' : ''}. Tap a row to open the lot.` : 'All clear'}</span>
+        </div>
+        {v.att.length ? (
+          <table className="vt dz-t">
+            <thead><tr><th>Lot barcode</th><th>Issue</th><th>Details</th><th>Status</th></tr></thead>
+            <tbody>
+              {v.att.map(({ l, iss, cls, d }, i) => (
+                <tr key={`${l.id}-${i}`} className="click" onClick={() => onSelectBatch(l.id)}>
+                  <td><span className="mono">{l.code}</span><div className="sub">{l.name}</div></td>
+                  <td><span className={`pill ${cls} sm`}>{iss}</span></td>
+                  <td className="sub">{d}</td>
+                  <td><span className={`pill ${ST_CLS[l.status]}`}>{ST_LBL[l.status]}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="sub dz-empty">No lots need your attention.</p>
+        )}
+      </section>
+
+      {/* ── Operators + supervisors ── */}
+      <div className="dz-row">
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Operators</h3>
+            <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
+          </div>
+          <table className="vt dz-t">
+            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Parts</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
+            <tbody>
+              {v.opRows.length ? v.opRows.slice(0, 2).map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.n}</b></td>
+                  <td className="n">{r.lots}</td>
+                  <td className="n">{r.items.toLocaleString('en-IN')}</td>
+                  <td className="n">{r.bad}</td>
+                  <td><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
+                  <td>{r.cur ? <span className="pill info sm">{doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
+                </tr>
+              )) : <tr><td colSpan={6} className="sub">No operators yet.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+        <section className="dz-card">
+          <div className="dz-h">
+            <h3>Supervisors</h3>
+            <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
+          </div>
+          <table className="vt dz-t">
+            <thead><tr><th>Name</th><th className="n">Lots reviewed</th><th className="n">Approved</th><th className="n">Rejected</th><th className="n">Out of spec</th></tr></thead>
+            <tbody>
+              {v.supRows.length ? v.supRows.slice(0, 2).map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.n}</b></td>
+                  <td className="n">{r.lots}</td>
+                  <td className="n">{r.ap}</td>
+                  <td className="n">{r.rj}</td>
+                  <td className="n">{r.oos}</td>
+                </tr>
+              )) : <tr><td colSpan={5} className="sub">No supervisors yet.</td></tr>}
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      {/* ── Lots (existing admin functions: new batch, print label, PDF report) ── */}
+      <section className="dz-card dz-lots">
+        <div className="dz-h">
+          <h3>Lots</h3>
+          <button
+            type="button"
+            onClick={() => {
+              // Template Rules: start from the selected template's standard lot size (still editable).
+              const t = sheets.find((s) => s.sheet_id === selectedSheetId);
+              if (t?.lot_size) setLotQuantity(t.lot_size);
+              setIsNewBatchOpen(true);
+            }}
+            className="btn primary dz-newbatch"
+          >
             <Plus className="w-4 h-4" />
-            <span>Create First Batch</span>
+            New batch
           </button>
         </div>
-      ) : (
-        <>
-          {/* ── Inspection KPIs ─────────────────────────────────────────── */}
-          <div>
-            <div className="sv-label">INSPECTION, OPERATORS</div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 kpis big">
-              <div className="sv-card">
-                <div className="text-[30px] font-light leading-none text-[var(--ink)]">
-                  {lotsInspected}
-                </div>
-                <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Lots inspected</div>
-              </div>
-              <div className="sv-card">
-                <div className="text-[30px] font-light leading-none text-[var(--ink)]">
-                  {itemsChecked.toLocaleString('en-IN')}
-                </div>
-                <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Items checked</div>
-              </div>
-              <div className="sv-card">
-                <div className={`text-[30px] font-light leading-none ${badItemsFound > 0 ? 'text-[var(--ng)] font-normal' : 'text-[var(--ink)]'}`}>
-                  {badItemsFound}
-                </div>
-                <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Bad items found</div>
-              </div>
-              <div className="sv-card">
-                <div className="text-[30px] font-light leading-none text-[var(--ink)]">
-                  {badRate}%
-                </div>
-                <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Bad rate</div>
-              </div>
-            </div>
-          </div>
-
-          {/* ── Supervisor KPIs + Decisions Chart ───────────────────────── */}
-          <div>
-            <div className="sv-label">REVIEW, SUPERVISORS</div>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
-              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5 kpis big">
-                <div className="sv-card">
-                  <div className="text-[30px] font-light leading-none text-[var(--ink)]">
-                    {lotsReviewed}
-                  </div>
-                  <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Lots reviewed</div>
-                </div>
-                <div className="sv-card">
-                  <div className="text-[30px] font-light leading-none text-[var(--ink)]">
-                    {approvedDecisions}
-                  </div>
-                  <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Approved</div>
-                </div>
-                <div className="sv-card">
-                  <div className={`text-[30px] font-light leading-none ${rejectedDecisions > 0 ? 'text-[var(--ng)] font-normal' : 'text-[var(--ink)]'}`}>
-                    {rejectedDecisions}
-                  </div>
-                  <div className="text-[12px] text-[var(--muted)] font-medium mt-1">Rejected</div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 sv-card flex flex-col justify-between">
-                <div className="text-[14px] font-semibold text-[var(--ink)] mb-3">
-                  Decisions on lots
-                </div>
-                {totalDecisions === 0 ? (
-                  <div className="text-xs text-[var(--muted)] py-2">No decisions recorded yet.</div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div className="h-3.5 w-full bg-[var(--surface2)] rounded-full overflow-hidden flex">
-                      <div
-                        className="h-full bg-[var(--ok)]"
-                        style={{ width: `${(approvedDecisions / totalDecisions) * 100}%` }}
-                        title={`Approved: ${approvedDecisions}`}
-                      />
-                      <div
-                        className="h-full bg-[var(--warn)]"
-                        style={{ width: `${(onHoldDecisions / totalDecisions) * 100}%` }}
-                        title={`On hold: ${onHoldDecisions}`}
-                      />
-                      <div
-                        className="h-full bg-[var(--ng)]"
-                        style={{ width: `${(rejectedDecisions / totalDecisions) * 100}%` }}
-                        title={`Rejected: ${rejectedDecisions}`}
-                      />
-                    </div>
-                    <div className="flex items-center gap-4 text-[12px] text-[var(--muted)] flex-wrap">
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[var(--ok)]" />
-                        <span>Approved {approvedDecisions}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[var(--warn)]" />
-                        <span>On hold {onHoldDecisions}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-[var(--ng)]" />
-                        <span>Rejected {rejectedDecisions}</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* ── Right Now tiles ──────────────────────────────────────────── */}
-          <div>
-            <div className="sv-label">RIGHT NOW</div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleStatusAttentionClick('operator')}
-                className="sv-card att text-left"
-              >
-                <div className="text-[30px] font-light text-[var(--ink)]">{beingInspectedCount}</div>
-                <div className="text-[14px] font-semibold text-[var(--ink)] mt-0.5">Being inspected</div>
-                <div className="text-[12px] text-[var(--muted)] mt-0.5">By operators now</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleStatusAttentionClick('supervisor')}
-                className={`sv-card att text-left ${waitingSupervisorCount > 0 ? 'warn' : ''}`}
-              >
-                <div className={`text-[30px] font-light ${waitingSupervisorCount > 0 ? 'text-[var(--warn)] font-normal' : 'text-[var(--ink)]'}`}>
-                  {waitingSupervisorCount}
-                </div>
-                <div className="text-[14px] font-semibold text-[var(--ink)] mt-0.5">With supervisor</div>
-                <div className="text-[12px] text-[var(--muted)] mt-0.5">
-                  {waitingSupervisorCount > 0 ? `${waitingSupervisorCount} awaiting review` : 'None waiting'}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleStatusAttentionClick('onhold')}
-                className={`sv-card att text-left ${onHoldCount > 0 ? 'warn' : ''}`}
-              >
-                <div className={`text-[30px] font-light ${onHoldCount > 0 ? 'text-[var(--warn)] font-normal' : 'text-[var(--ink)]'}`}>
-                  {onHoldCount}
-                </div>
-                <div className="text-[14px] font-semibold text-[var(--ink)] mt-0.5">Lots on hold</div>
-                <div className="text-[12px] text-[var(--muted)] mt-0.5">
-                  {onHoldCount > 0 ? `${onHoldCount} held` : 'None on hold'}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleStatusAttentionClick('registered')}
-                className="sv-card att text-left"
-              >
-                <div className="text-[30px] font-light text-[var(--ink)]">
-                  {allLots.filter((l) => l.status_category === 'registered').length}
-                </div>
-                <div className="text-[14px] font-semibold text-[var(--ink)] mt-0.5">Not yet scanned</div>
-                <div className="text-[12px] text-[var(--muted)] mt-0.5">Registered, pending operator</div>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ── Lots Table ───────────────────────────────────────────────────── */}
-      <div ref={tableRef} className="sv-card flush mt-2">
-        <div className="p-4 sm:p-5 border-b border-[var(--line)] space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[20px] font-semibold text-[var(--ink)]">Lots</h2>
-              <p className="sub text-xs mt-0.5">Tap a lot to open its checksheet.</p>
-            </div>
-            <span className="pill neutral sm font-semibold">
-              {displayedLots.length} {displayedLots.length === 1 ? 'lot' : 'lots'}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-            <div className="sm:col-span-8 relative">
-              <Search className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={handleBarcodeSearchKeyDown}
-                placeholder="Search or scan barcode"
-                aria-label="Search lots by barcode"
-                className="w-full min-h-[46px] pl-10 pr-4 rounded-[12px] border border-[var(--line2)] bg-[var(--surface)] text-[15px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] mono"
-              />
-            </div>
-            <div className="sm:col-span-4 relative">
-              <Filter className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value as StatusFilter)}
-                aria-label="Filter by status"
-                className="w-full min-h-[46px] pl-10 pr-4 rounded-[12px] border border-[var(--line2)] bg-[var(--surface)] text-[14px] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] font-medium appearance-none cursor-pointer"
-              >
-                <option value="all">All statuses</option>
-                <option value="registered">Not scanned</option>
-                <option value="operator">Inspecting</option>
-                <option value="supervisor">With supervisor</option>
-                <option value="onhold">On hold</option>
-                <option value="completed">Completed</option>
-              </select>
-            </div>
-          </div>
+        <div className="sv-tools">
+          <input
+            type="text"
+            className="search mono"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={handleBarcodeSearchKeyDown}
+            placeholder="Search or scan barcode"
+            aria-label="Search lots by barcode"
+            autoComplete="off"
+          />
+          <select value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value as StatusFilter)} aria-label="Filter by status">
+            <option value="all">All statuses</option>
+            <option value="registered">Not scanned</option>
+            <option value="operator">Inspecting</option>
+            <option value="supervisor">With supervisor</option>
+            <option value="onhold">On hold</option>
+            <option value="completed">Completed</option>
+          </select>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="vt">
+        <div className="tbl">
+          <table className="vt sv-table">
             <thead>
               <tr>
                 <th>Lot barcode</th>
-                <th>Part / Sheet</th>
+                <th>Part no.</th>
                 <th>Operator</th>
                 <th>Supervisor</th>
                 <th className="n">Items</th>
                 <th className="n">Bad</th>
                 <th>Status</th>
                 <th>Updated</th>
-                <th className="text-center w-28">Actions</th>
+                <th className="acts" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {displayedLots.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm text-[var(--muted)]">
-                    {hasNoBatches
+                  <td colSpan={9} className="sub" style={{ padding: 22, textAlign: 'center' }}>
+                    {allLots.length === 0
                       ? 'No batches yet. Create one to get started.'
                       : searchQuery.trim()
-                      ? `No lot matches "${searchQuery}".`
+                      ? `No lot matches “${searchQuery}”.`
                       : 'No lots with this status.'}
                   </td>
                 </tr>
               ) : (
-                displayedLots.map((lot) => {
-                  const getStatusPill = (statusCat: StatusFilter) => {
-                    switch (statusCat) {
-                      case 'completed': return <span className="pill ok sm">Completed</span>;
-                      case 'onhold': return <span className="pill warn sm">On hold</span>;
-                      case 'supervisor': return <span className="pill warn sm">With supervisor</span>;
-                      case 'operator': return <span className="pill info sm">Inspecting</span>;
-                      default: return <span className="pill neutral sm">Not scanned</span>;
-                    }
-                  };
-
-                  return (
-                    <tr key={lot.batch_id} onClick={() => onSelectBatch(lot.batch_id)} className="click">
-                      <td>
-                        <div className="font-semibold text-[var(--ink)] mono text-xs">{lot.lot_number}</div>
-                        <div className="text-[11px] text-[var(--muted)] mt-0.5">{lot.lot_name}</div>
-                      </td>
-                      <td>
-                        <div className="font-medium text-[var(--ink)] text-xs">{lot.part_no}</div>
-                        <div className="text-[11px] text-[var(--muted)] truncate max-w-[180px]">{lot.part_name}</div>
-                      </td>
-                      <td className="text-xs text-[var(--ink)]">{lot.operator_name}</td>
-                      <td className="text-xs text-[var(--ink)]">{lot.supervisor_name}</td>
-                      <td className="n font-semibold text-xs">{lot.lot_quantity}</td>
-                      <td className="n font-medium text-xs">
-                        {typeof lot.ng_count === 'number' ? (
-                          lot.ng_count > 0 ? (
-                            <span className="text-[var(--ng)] font-semibold">{lot.ng_count}</span>
-                          ) : '0'
-                        ) : '—'}
-                      </td>
-                      <td>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {getStatusPill(lot.status_category)}
-                          {lot.rev > 1 && <span className="pill neutral sm">Rev {lot.rev}</span>}
-                        </div>
-                      </td>
-                      <td className="text-xs text-[var(--muted)] whitespace-nowrap">{lot.updated_short}</td>
-                      <td className="text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => onSelectBatch(lot.batch_id)}
-                            className="p-1.5 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface2)] rounded-lg transition-colors cursor-pointer"
-                            title="Open Checksheet"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setPrintSheetId(lot.sheet_id)}
-                            className="p-1.5 text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface2)] rounded-lg transition-colors cursor-pointer"
-                            title="Print Label"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                          <a
-                            href={getExportUrl(lot.batch_id, 'pdf')}
-                            download
-                            onClick={(e) => handleReportDownloadClick(e, () => downloadBatchReport(lot.batch_id, 'pdf'))}
-                            className="px-2 py-1 text-[11px] font-semibold text-[var(--ink)] bg-[var(--surface2)] hover:bg-[var(--line2)] rounded-md transition-colors"
-                            title="Export PDF"
-                          >
-                            PDF
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
+                displayedLots.map((lot) => (
+                  <tr key={lot.batch_id} onClick={() => onSelectBatch(lot.batch_id)} className="click">
+                    <td>
+                      <span className="mono">{lot.lot_number}</span>
+                      <div className="sub">{lot.lot_name}</div>
+                    </td>
+                    <td>
+                      <span className="mono">{lot.part_no}</span>
+                      <div className="sub">{lot.part_name}</div>
+                    </td>
+                    <td>{lot.operator_name}</td>
+                    <td>{lot.supervisor_name}</td>
+                    <td className="n">{lot.lot_quantity}</td>
+                    <td className={`n ${typeof lot.ng_count === 'number' && lot.ng_count > 0 ? 'ngc' : ''}`}>
+                      {typeof lot.ng_count === 'number' ? lot.ng_count : '—'}
+                    </td>
+                    <td>
+                      {statusPill(lot.status_category)}
+                      {lot.rev > 1 && <> <span className="pill neutral sm">Rev {lot.rev}</span></>}
+                    </td>
+                    <td className="sub nowrap">{lot.updated_short}</td>
+                    <td className="acts" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" onClick={() => onSelectBatch(lot.batch_id)} className="ibtn" title="Open checksheet" aria-label={`Open checksheet for ${lot.lot_number}`}>
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
+                      <button type="button" onClick={() => setPrintSheetId(lot.sheet_id)} className="ibtn" title="Print label" aria-label={`Print label for ${lot.lot_number}`}>
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <a
+                        href={getExportUrl(lot.batch_id, 'pdf')}
+                        download
+                        onClick={(e) => handleReportDownloadClick(e, () => downloadBatchReport(lot.batch_id, 'pdf'))}
+                        className="ibtn"
+                        title="Download PDF report"
+                        aria-label={`Download PDF report for ${lot.lot_number}`}
+                      >
+                        <Download className="w-4 h-4" />
+                      </a>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
 
-        <div className="p-3.5 bg-[var(--surface2)] border-t border-[var(--line)] text-xs text-[var(--muted)] flex items-center justify-between flex-wrap gap-2">
+        <div className="lotfoot">
           <span>Tap a row to open its checksheet.</span>
-          {allLots.length > 0 && (
-            <span>{allLots.length} total {allLots.length === 1 ? 'lot' : 'lots'}</span>
-          )}
+          {allLots.length > 0 && <span>{allLots.length} total {allLots.length === 1 ? 'lot' : 'lots'}</span>}
         </div>
-      </div>
+      </section>
 
-      {/* ── Create New Batch Modal ────────────────────────────────────────── */}
+      {/* ── New batch modal ── */}
       {isNewBatchOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="sv-card w-full max-w-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[18px] font-semibold text-[var(--ink)]">New Batch</h2>
-              <button
-                type="button"
-                onClick={() => setIsNewBatchOpen(false)}
-                className="p-1.5 hover:bg-[var(--surface2)] rounded-lg text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="border border-[var(--ng)] bg-[var(--ng-bg)] text-[var(--ng)] p-2.5 rounded-xl text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
+        <>
+          <div className="modal-bg" />
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="nb-title">
+            <form onSubmit={handleCreateBatch}>
+              <div className="modal-h">
+                <h3 id="nb-title">New batch</h3>
+                <button type="button" className="ghost" onClick={() => setIsNewBatchOpen(false)} aria-label="Close">✕</button>
               </div>
-            )}
-
-            <form onSubmit={handleCreateBatch} className="space-y-3 text-xs">
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-[var(--ink)]">Sheet / Template</label>
-                {sheets.length === 0 ? (
-                  <p className="text-[var(--muted)]">No sheets available. Create a sheet template first.</p>
-                ) : (
-                  <select
-                    value={selectedSheetId}
-                    onChange={(e) => setSelectedSheetId(e.target.value)}
-                    required
-                    className="w-full border border-[var(--line2)] rounded-xl px-3 py-2 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] appearance-none cursor-pointer"
-                  >
-                    {sheets.map((s) => (
-                      <option key={s.sheet_id} value={s.sheet_id}>{s.part_name || s.sheet_id}</option>
-                    ))}
-                  </select>
+              <div className="modal-b">
+                {errorMsg && (
+                  <div className="errmsg" style={{ margin: 0 }}>
+                    <AlertCircle className="w-4 h-4" />
+                    <span>{errorMsg}</span>
+                  </div>
                 )}
+                <label className="fld">
+                  <span>Sheet / template</span>
+                  {sheets.length === 0 ? (
+                    <p className="sub" style={{ margin: 0 }}>No sheets available. Create a sheet template first.</p>
+                  ) : (
+                    <select
+                      value={selectedSheetId}
+                      onChange={(e) => {
+                        setSelectedSheetId(e.target.value);
+                        // Template Rules: start from this template's standard lot size (still editable).
+                        const t = sheets.find((s) => s.sheet_id === e.target.value);
+                        if (t?.lot_size) setLotQuantity(t.lot_size);
+                      }}
+                      required
+                    >
+                      {sheets.map((s) => (
+                        <option key={s.sheet_id} value={s.sheet_id}>{s.part_name || s.sheet_id}</option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+                <label className="fld">
+                  <span>Lot number / barcode</span>
+                  <input type="text" className="mono" value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} required placeholder="e.g. 1234567890123" />
+                </label>
+                <label className="fld">
+                  <span>Lot quantity</span>
+                  <input type="number" min={1} value={lotQuantity} onChange={(e) => setLotQuantity(Number(e.target.value))} required />
+                </label>
               </div>
-
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-[var(--ink)]">Lot Number / Barcode</label>
-                <input
-                  type="text"
-                  value={lotNumber}
-                  onChange={(e) => setLotNumber(e.target.value)}
-                  required
-                  placeholder="e.g. 1234567890123"
-                  className="w-full border border-[var(--line2)] rounded-xl px-3 py-2 bg-[var(--surface)] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] mono"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block font-semibold text-[var(--ink)]">Lot Quantity</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={lotQuantity}
-                  onChange={(e) => setLotQuantity(Number(e.target.value))}
-                  required
-                  className="w-full border border-[var(--line2)] rounded-xl px-3 py-2 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setIsNewBatchOpen(false)}
-                  className="btn flex-1"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating || !selectedSheetId || !lotNumber}
-                  className="btn primary flex-1 disabled:opacity-40"
-                >
-                  {isCreating ? 'Creating…' : 'Create Batch'}
+              <div className="modal-f">
+                <span className="grow" />
+                <button type="button" onClick={() => setIsNewBatchOpen(false)} className="btn">Cancel</button>
+                <button type="submit" disabled={isCreating || !selectedSheetId || !lotNumber} className="btn primary">
+                  {isCreating ? 'Creating…' : 'Create batch'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </>
       )}
 
       {printSheetId && (
-        <PrintLabelModal
-          isOpen={!!printSheetId}
-          sheetId={printSheetId}
-          onClose={() => setPrintSheetId(null)}
+        <PrintLabelModal isOpen={!!printSheetId} sheetId={printSheetId} onClose={() => setPrintSheetId(null)} />
+      )}
+
+      {camOpen && (
+        <CameraScanModal
+          onDetected={(code) => { setCamOpen(false); setScanText(code); openCode(code); }}
+          onUnavailable={(msg) => { setCamOpen(false); setScanErr(msg); }}
+          onClose={() => setCamOpen(false)}
         />
       )}
     </div>

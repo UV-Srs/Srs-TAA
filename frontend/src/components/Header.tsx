@@ -183,6 +183,122 @@ export const Header: React.FC<HeaderProps> = ({
       : []),
   ];
 
+  // ---------- Admin portal: the reference design's top bar (.top / .brand / .meta / .bell / .npanel) ----------
+  // Same data and actions as the operator / supervisor header below; only the markup differs.
+  if (user.role === 'admin') {
+    return (
+      <header className="top no-print" data-adm-header>
+        <div className="brand">
+          <img src="/srs-logo.png" alt="SRS Consulting" />
+          <div>
+            <b>AI-Smart Scan</b>
+            <small>Lot inspection made simple</small>
+          </div>
+        </div>
+
+        <div className="meta">
+          {(!isOnline || pendingSyncCount > 0) && (
+            <span className="syncchip" title={pendingSyncCount > 0 ? `${pendingSyncCount} pending sync` : 'Offline'}>
+              <WifiOff className="w-3.5 h-3.5" />
+              {pendingSyncCount > 0 ? `${pendingSyncCount} pending sync` : 'Offline'}
+            </span>
+          )}
+
+          {quota && quota.limit != null && (
+            <span
+              className={`taps ${quota.remaining === 0 ? 'warn' : ''}`}
+              title={`${quota.action === 'CREATE' ? 'Lots you can create' : 'Lots you can open'} per day. Resets at midnight (IST).`}
+            >
+              {quota.action === 'CREATE' ? 'Lots created today' : 'Lots opened today'} <b>{quota.used}/{quota.limit}</b>
+            </span>
+          )}
+
+          <div className="bellwrap" ref={notifRef}>
+            <button
+              type="button"
+              className={`bell ${isNotifOpen ? 'on' : ''}`}
+              onClick={() => setIsNotifOpen(!isNotifOpen)}
+              aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ''}`}
+              aria-expanded={isNotifOpen}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+              </svg>
+              {unreadCount > 0 && <span className="bcount">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+            </button>
+            {isNotifOpen && (
+              <div className="npanel" role="dialog" aria-label="Notifications">
+                <div className="nhead">
+                  <b>Notifications</b>
+                  {unreadCount > 0 && (
+                    <button type="button" className="linkbtn" onClick={handleMarkAllRead}>Mark all as read</button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="nall"
+                  onClick={() => { setIsNotifOpen(false); setActiveTab('notifications'); }}
+                >
+                  View all notifications ›
+                </button>
+                {notifications.length === 0 ? (
+                  <p className="sub" style={{ padding: 16, margin: 0 }}>No notifications yet.</p>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.notification_id}
+                      type="button"
+                      className={`nitem ${n.is_read ? '' : 'unread'}`}
+                      onClick={() => handleNotificationClick(n)}
+                    >
+                      <i />
+                      <span>
+                        <span>{n.text}</span>
+                        <small>{fmtTimeIST(n.created_at)}</small>
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="who" ref={profileRef}>
+            <button
+              type="button"
+              className={`whobtn ${isProfileMenuOpen ? 'on' : ''}`}
+              onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+              aria-expanded={isProfileMenuOpen}
+              aria-label="Account"
+            >
+              <span className="av">{user.full_name.charAt(0).toUpperCase()}</span>
+              <span className="whotxt">
+                <b>{user.full_name}</b>
+                <small>Admin</small>
+              </span>
+              <ChevronDown className="w-4 h-4" style={{ color: 'var(--muted)' }} />
+            </button>
+            {isProfileMenuOpen && (
+              <div className="whomenu" role="menu">
+                <div className="whohead">
+                  <span className="av">{user.full_name.charAt(0).toUpperCase()}</span>
+                  <span>
+                    <b>{user.full_name}</b>
+                    <small>Admin · @{user.username}</small>
+                  </span>
+                </div>
+                <button type="button" className="signout" role="menuitem" onClick={onLogout}>
+                  <LogOut className="w-4 h-4" />
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
   const renderTab = (tab: (typeof navTabs)[number]) => {
     const Icon = tab.icon;
     const isActive = activeTab === tab.id;
@@ -283,7 +399,7 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
                 </div>
 
-                {user.role === 'admin' && (
+                {(user.role as string) === 'admin' && (
                   <button
                     type="button"
                     onClick={() => { setIsNotifOpen(false); setActiveTab('notifications'); }}

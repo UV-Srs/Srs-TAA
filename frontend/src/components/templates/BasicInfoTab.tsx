@@ -1,5 +1,4 @@
 import React from 'react';
-import { QrCode } from 'lucide-react';
 import { Field, inputCls } from './ui';
 import type { DraftTemplate, FieldErrors } from './templateModel';
 
@@ -17,24 +16,24 @@ interface BasicInfoTabProps {
   onPartNoBlur?: () => void;
 }
 
+/** "Part details" section (reference section.ts + .tp-pd). */
 export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew, serverErrors, onChange, onScan, onPartNoBlur }) => {
   const err = (f: string) => errors[f] || serverErrors[f];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className="ts">
+      <div className="ts-h">
         <div>
-          <h3 className="text-base font-semibold text-[var(--ink)]">Basic information</h3>
-          <p className="sub mt-0.5">Identifies the part this checksheet is for. It appears on reports and printed labels.</p>
+          <h3>Part details</h3>
+          <p className="sub">Identifies the part this checksheet is for. It appears on reports and printed labels.</p>
         </div>
-        <button type="button" className="btn sm" onClick={onScan} title="Scan a part number barcode or QR">
-          <QrCode className="w-3.5 h-3.5" />
-          <span>Scan part number</span>
+        <button type="button" className="btn ts-act" onClick={onScan} title="Scan a part number barcode or QR">
+          Scan part number
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field label="Template name" htmlFor="tpl-title" required error={err('document_title')} hint="Shown as the title of the checksheet and its reports." className="md:col-span-2">
+      <div className="tp-pd">
+        <Field label="Template name" htmlFor="tpl-title" required error={err('document_title')} hint="Shown as the title of the checksheet and its reports." className="wide">
           <input
             id="tpl-title"
             value={draft.document_title}
@@ -44,13 +43,13 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           />
         </Field>
 
-        <Field label="Part number" htmlFor="tpl-part-no" required error={err('part_no')} hint="Each part number has one template. Typing or scanning a part number that already has one opens that template.">
+        <Field label="Part no." htmlFor="tpl-part-no" required error={err('part_no')} hint="One template per part number. Typing or scanning one that already has a template opens it.">
           <input
             id="tpl-part-no"
             value={draft.part_no}
             onChange={(e) => onChange('part_no', e.target.value)}
             onBlur={onPartNoBlur}
-            placeholder="e.g. 18351M62Q50"
+            placeholder="Scan or type part no."
             className={`${inputCls(err('part_no'))} mono`}
           />
         </Field>
@@ -70,7 +69,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
             id="tpl-category"
             value={draft.part_category}
             onChange={(e) => onChange('part_category', e.target.value)}
-            className={`${inputCls()} cursor-pointer`}
+            className={inputCls()}
           >
             <option value="MAIN PART">Main part</option>
             <option value="CHILD PART">Child part</option>
@@ -97,7 +96,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
             id="tpl-model"
             value={draft.model_name}
             onChange={(e) => onChange('model_name', e.target.value)}
-            placeholder="e.g. YTA MC26 fuel line"
+            placeholder="Model"
             className={inputCls()}
           />
         </Field>
@@ -107,7 +106,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
             id="tpl-vendor"
             value={draft.vendor_name}
             onChange={(e) => onChange('vendor_name', e.target.value)}
-            placeholder="Vendor name"
+            placeholder="Vendor"
             className={inputCls()}
           />
         </Field>
@@ -117,11 +116,11 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
             id="tpl-customer"
             value={draft.customer_name}
             onChange={(e) => onChange('customer_name', e.target.value)}
-            placeholder="Customer name"
+            placeholder="Customer"
             className={inputCls()}
           />
         </Field>
       </div>
-    </div>
+    </section>
   );
 };

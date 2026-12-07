@@ -1,0 +1,52 @@
+/* Admin dashboard and its modals: layout bits with no class of their own in the reference design.
+ * Limited to .adm-root; uses the reference tokens. */
+.adm-root .sv-hello .sub{margin:4px 0 0}
+.adm-root .sv-hello .rowbtns{margin:0}
+.adm-root .dz-kpis{margin:4px 0 14px}
+.adm-root .dz-kpi b.bad{color:var(--ng)}
+/* Legend rows that act as filters (Lot pipeline) */
+.adm-root .dz-legend li.pick{padding:0;display:block}
+.adm-root .dz-legend li.pick>button{display:grid;grid-template-columns:12px minmax(0,1fr) auto 44px;gap:10px;align-items:center;width:100%;text-align:left;padding:7px 6px;margin:0 -6px;border-radius:8px;font-size:13.5px;box-sizing:content-box}
+.adm-root .dz-legend li.pick>button:hover{background:var(--surface2)}
+.adm-root .dz-legend li.pick>button.on{background:var(--accent-soft)}
+.adm-root .dz-legend li.pick>button>i{width:12px;height:12px;border-radius:3px}
+.adm-root .dz-legend li.pick>button small{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.adm-root .dz-legend li.pick>button em{font-style:normal;color:var(--muted);font-size:12px;text-align:right}
+/* Lots table card */
+.adm-root .dz-lots{padding:0;overflow:hidden}
+.adm-root .dz-lots .dz-h{padding:16px 18px 0}
+.adm-root .dz-lots .sv-tools{padding:0 18px;margin-bottom:12px}
+.adm-root .dz-lots .sv-tools .search{flex:1;min-width:200px;border-radius:12px;padding:0 14px;font-size:15px;color:var(--ink)}
+.adm-root .dz-lots .tbl{overflow-x:auto;border-top:1px solid var(--line)}
+.adm-root .dz-lots .vt{margin:0}
+.adm-root .dz-lots .acts{text-align:right;white-space:nowrap}
+.adm-root .dz-lots .acts .btn{min-height:34px;padding:0 12px;font-size:12px;border-radius:10px;margin-left:4px;vertical-align:middle}
+.adm-root .dz-lots .acts .ibtn{vertical-align:middle}
+.adm-root .dz-lots .lotfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.adm-root .dz-lots td.ngc{color:var(--ng);font-weight:600}
+.adm-root .dz-empty-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:48px 24px}
+.adm-root .dz-empty-card .sub{margin:0}
+/* Modals: a form inside .modal keeps the head / body / foot layout */
+.adm-root .modal>form{display:flex;flex-direction:column;min-height:0;flex:1}
+.adm-root .modal-h .sub{margin:2px 0 0;font-size:13px}
+.adm-root .modal-f .grow{flex:1}
+.adm-root .fld .lblrow{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--muted)}
+.adm-root .fld .scanned{font-size:12px;font-weight:600;color:var(--ok)}
+.adm-root .tplinfo{background:var(--surface2);border-radius:12px;padding:10px 12px;font-size:13px}
+.adm-root .tplinfo b{display:block;font-weight:600}
+.adm-root .tplinfo p{margin:2px 0 0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-root .tplinfo small{display:block;margin-top:6px;color:var(--muted);font-size:12px}
+/* Print label */
+.adm-root .lbl-card{border:1px solid var(--line2);border-radius:14px;padding:16px;background:#fff;color:#1A1A1A}
+.adm-root .lbl-card .lbl-t{text-align:center;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.adm-root .lbl-card .lbl-t b{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+.adm-root .lbl-card .lbl-t span{font-size:12px;color:var(--muted)}
+.adm-root .lbl-card .dl{grid-template-columns:1fr 1fr;margin:12px 0}
+.adm-root .lbl-codes{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center;padding-top:12px;border-top:1px solid var(--line);text-align:center}
+.adm-root .lbl-codes img{display:block;margin:0 auto}
+.adm-root .lbl-codes .qr{width:112px;height:112px;border:1px solid var(--line);border-radius:6px;padding:4px}
+.adm-root .lbl-codes .bc{width:100%;max-height:80px;object-fit:contain}
+.adm-root .lbl-codes small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+@media print{.adm-root .lbl-card{border-color:#000}}
+/* "New batch" in the Lots card header (moved out of the page title so the top matches the reference) */
+.adm-root .dz-lots .dz-newbatch{min-height:40px;padding:0 14px;font-size:14px}

@@ -480,7 +480,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center p-16 text-slate-500 gap-3">
+      <div className="cs-loading flex flex-col items-center justify-center p-16 text-slate-500 gap-3">
         <RefreshCw className="w-6 h-6 animate-spin text-slate-600" />
         <span className="text-xs font-medium">Loading checksheet...</span>
       </div>
@@ -489,7 +489,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
   if (!batch || !batch.template) {
     return (
-      <div className="p-8 text-center text-slate-500 border border-slate-200 rounded-2xl bg-white">
+      <div className="cs-empty p-8 text-center text-slate-500 border border-slate-200 rounded-2xl bg-white">
         <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto mb-2" />
         <h3 className="font-bold text-slate-800 text-sm">No batch selected</h3>
         <p className="text-xs text-slate-500 mt-1">Scan a batch label or select a batch from the sidebar.</p>
@@ -504,10 +504,10 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
   const pendingRejectionsCount = opRejectedList.filter((f) => !supRevs[String(f)]).length;
 
   return (
-    <div className="space-y-4 text-xs font-sans pb-12">
+    <div className="cs-root space-y-4 text-xs font-sans pb-12">
       {/* Read-Only Banner if finalized or locked */}
       {isReadOnly && (
-        <div className="bg-black text-white px-5 py-3 rounded-xl flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs font-bold tracking-wider uppercase shadow-md mb-2">
+        <div className="cs-banner cs-ro bg-black text-white px-5 py-3 rounded-xl flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs font-bold tracking-wider uppercase shadow-md mb-2">
           <div className="flex items-center gap-2.5">
             <Lock className="w-4 h-4 text-white" />
             <span>LOCKED RECORD — READ-ONLY SUMMARY MODE</span>
@@ -521,7 +521,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
       {/* Overdue Hold Banner (FR-056) */}
       {batch.status === 'ON_HOLD' && (
         <div
-          className={`px-4 py-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+          className={`cs-banner cs-hold ${batch.is_overdue ? 'cs-overdue' : ''} px-4 py-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
             batch.is_overdue
               ? 'bg-red-50 text-red-900 border-red-300'
               : 'bg-amber-50 text-amber-900 border-amber-300'
@@ -549,7 +549,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
             <button
               type="button"
               onClick={() => setIsReleaseModalOpen(true)}
-              className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm transition-all text-xs"
+              className="cs-btn cs-primary px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm transition-all text-xs"
             >
               Release Hold
             </button>
@@ -560,20 +560,20 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
       {/* Main Checksheet Card */}
       <div className="sv-card flush">
         {/* Zone A: Clean Header Block */}
-        <div className="p-5 border-b border-[var(--line)] bg-[var(--surface)]">
+        <div className="cs-head p-5 border-b border-[var(--line)] bg-[var(--surface)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                <span className="mono text-xs font-semibold bg-[var(--primary)] text-white px-2.5 py-0.5 rounded-md">
+                <span className="cs-lot mono text-xs font-semibold bg-[var(--primary)] text-white px-2.5 py-0.5 rounded-md">
                   Lot {batch.lot_number}
                 </span>
-                <span className="text-xs mono font-semibold text-[var(--ink)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md border border-[var(--line)]">
+                <span className="cs-chip text-xs mono font-semibold text-[var(--ink)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md border border-[var(--line)]">
                   Part #{template.part_no || 'N/A'}
                 </span>
-                <span className="text-xs text-[var(--muted)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md font-medium border border-[var(--line)]">
+                <span className="cs-chip text-xs text-[var(--muted)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md font-medium border border-[var(--line)]">
                   {batch.line_name || 'Line 1'}
                 </span>
-                <span className="text-xs text-[var(--muted)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md font-medium border border-[var(--line)]">
+                <span className="cs-chip text-xs text-[var(--muted)] bg-[var(--surface2)] px-2.5 py-0.5 rounded-md font-medium border border-[var(--line)]">
                   Qty: {batch.lot_quantity || 100} pcs
                 </span>
                 {batch.round > 1 && (
@@ -582,7 +582,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                   </span>
                 )}
               </div>
-              <h2 className="text-lg font-bold text-[var(--ink)] tracking-tight">
+              <h2 className="cs-title text-lg font-bold text-[var(--ink)] tracking-tight">
                 {batch.product_name || template.part_name || template.document_title}
               </h2>
             </div>
@@ -591,7 +591,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
         {/* Zone B: Inspection Matrix */}
         <div className="overflow-x-auto">
-          <table className="vt w-full text-left text-xs border-collapse">
+          <table className="cs-table vt w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[var(--surface2)] text-[var(--muted)] border-b border-[var(--line)] font-semibold text-[11px] uppercase tracking-[0.06em]">
                 <th className="py-3 px-2 sm:px-3 w-10 text-center">#</th>
@@ -638,7 +638,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                 const isItemRejectedByOp = opRejectedList.includes(item.control_item_name) || opRejectedList.includes(item.item_id);
 
                 return (
-                  <tr key={item.item_id || idx} className={`transition-colors border-b border-slate-100 ${rowClass}`}>
+                  <tr key={item.item_id || idx} className={`cs-row ${isAssigned ? 'cs-mine' : 'cs-other'} transition-colors border-b border-slate-100 ${rowClass}`}>
                     <td className="py-2.5 px-2 sm:px-3 text-center font-mono text-slate-700 font-bold">
                       {item.serial_no}
                     </td>
@@ -654,7 +654,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                       {item.control_item_name}
                       {item.is_required && <span className="text-red-600 ml-0.5">*</span>}
                       {isCheckpoint && (
-                        <span className="md:hidden mt-1 text-[9px] font-bold text-white bg-black px-1.5 py-0.5 rounded tracking-wide uppercase block w-fit">
+                        <span className="cs-tag cs-cp md:hidden mt-1 text-[9px] font-bold text-white bg-black px-1.5 py-0.5 rounded tracking-wide uppercase block w-fit">
                           Sup Checkpoint
                         </span>
                       )}
@@ -716,7 +716,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                             />
                             {currentVal && (
                               <span
-                                className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                                className={`cs-tag ${isOutOfSpec ? 'cs-bad' : 'cs-ok'} text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider ${
                                   isOutOfSpec
                                     ? 'bg-black text-white'
                                     : 'bg-slate-200 text-slate-800'
@@ -756,7 +756,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                           </span>
                           {currentVal && (
                             <span
-                              className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider ${
+                              className={`cs-tag ${isOutOfSpec ? 'cs-bad' : 'cs-ok'} text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider ${
                                 isOutOfSpec
                                   ? 'bg-black text-white'
                                   : 'bg-slate-200 text-slate-800'
@@ -776,7 +776,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                           {item.assigned_role === 'supervisor' ? 'Supervisor' : 'Operator'}
                         </span>
                         {isCheckpoint && (
-                          <span className="text-[9px] font-bold text-white bg-black px-1.5 py-0.5 rounded tracking-wide uppercase inline-block w-fit">
+                          <span className="cs-tag cs-cp text-[9px] font-bold text-white bg-black px-1.5 py-0.5 rounded tracking-wide uppercase inline-block w-fit">
                             Sup Checkpoint
                           </span>
                         )}
@@ -830,7 +830,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
         {/* Photo Evidence Section */}
         {batch.attachments && batch.attachments.length > 0 && (
-          <div className="p-5 border-t border-slate-200 bg-slate-50/30">
+          <div className="cs-photos p-5 border-t border-slate-200 bg-slate-50/30">
             <h4 className="font-bold text-slate-800 text-xs mb-2">Attached Photo Evidence ({batch.attachments.length})</h4>
             <div className="flex flex-wrap gap-3">
               {batch.attachments.map((att) => (
@@ -852,7 +852,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
         {/* Error message */}
         {errorMsg && (
-          <div className="mx-5 mb-4 p-3 bg-red-50 text-red-700 border border-red-200 rounded-xl flex items-center gap-2">
+          <div className="cs-err mx-5 mb-4 p-3 bg-red-50 text-red-700 border border-red-200 rounded-xl flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
@@ -889,7 +889,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
         )}
 
         {/* Actions Bar */}
-        <div className="p-5 border-t border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-4">
+        <div className="cs-actions p-5 border-t border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-4">
           <div className="text-slate-500 text-xs">
             {currentUser.role === 'operator' && !batch.operator_submitted_at && (
               <span>Complete all fields. Submitting notifies Supervisor and Admin.</span>
@@ -972,8 +972,8 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
       </div>
 
       {/* Approval Record Ledger (FR-054) */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-        <h3 className="font-bold text-sm text-slate-900">Approval Record (Sign-Off Ledger)</h3>
+      <div className="cs-card cs-ledger bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+        <h3 className="cs-h3 font-bold text-sm text-slate-900">Approval Record (Sign-Off Ledger)</h3>
         {batch.decisions && batch.decisions.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
@@ -998,13 +998,13 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                     </td>
                     <td className="py-2 px-3 font-bold">
                       <span
-                        className={
+                        className={'cs-dec ' + (
                           dec.decision.toLowerCase().includes('approv')
                             ? 'text-emerald-700'
                             : dec.decision.toLowerCase().includes('reject')
                             ? 'text-red-700'
                             : 'text-amber-700'
-                        }
+                        )}
                       >
                         {String(dec.role || '').toLowerCase() === 'operator' && dec.decision.toLowerCase().includes('reject')
                           ? 'Not good items'
@@ -1028,7 +1028,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
             </table>
           </div>
         ) : (
-          <p className="text-slate-400 text-xs italic">
+          <p className="cs-note text-slate-400 text-xs italic">
             No sign-offs recorded yet. All approvals, rejections, holds, and releases are permanently logged here.
           </p>
         )}
@@ -1036,15 +1036,15 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
       {/* Supervisor Hold Modal (FR-055) */}
       {isHoldModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 no-print backdrop-blur-sm">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl text-xs">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="cs-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 no-print backdrop-blur-sm">
+          <div className="cs-dialog bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl text-xs">
+            <div className="cs-dialog-h px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-900">Put Batch On Hold (Quarantine)</h3>
               <button onClick={() => setIsHoldModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSupervisorHoldSubmit} className="p-5 space-y-3.5">
+            <form onSubmit={handleSupervisorHoldSubmit} className="cs-dialog-b p-5 space-y-3.5">
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Reason Category:</label>
                 <select
@@ -1087,11 +1087,11 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                 </select>
               </div>
 
-              <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <div className="cs-dialog-f flex gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsHoldModalOpen(false)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg"
+                  className="cs-btn flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg"
                 >
                   Cancel
                 </button>
@@ -1110,19 +1110,19 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
       {/* Release Hold Modal (FR-057 & FR-058) */}
       {isReleaseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 no-print backdrop-blur-sm">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl text-xs">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div className="cs-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 no-print backdrop-blur-sm">
+          <div className="cs-dialog bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl text-xs">
+            <div className="cs-dialog-h px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-900">Release Hold on {batch.lot_number}</h3>
               <button onClick={() => setIsReleaseModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleReleaseHoldSubmit} className="p-5 space-y-4">
+            <form onSubmit={handleReleaseHoldSubmit} className="cs-dialog-b p-5 space-y-4">
               <div>
                 <label className="font-semibold text-slate-700 block mb-2">Release Outcome:</label>
                 <div className="space-y-1.5">
-                  <label className="flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <label className="cs-opt flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                     <input
                       type="radio"
                       name="relOutcome"
@@ -1132,7 +1132,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                     />
                     <span className="font-semibold text-slate-800">Approve batch (Concession / Lab Cleared)</span>
                   </label>
-                  <label className="flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <label className="cs-opt flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                     <input
                       type="radio"
                       name="relOutcome"
@@ -1142,7 +1142,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                     />
                     <span className="font-semibold text-slate-800">Reject batch</span>
                   </label>
-                  <label className="flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
+                  <label className="cs-opt flex items-center gap-2 p-2 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                     <input
                       type="radio"
                       name="relOutcome"
@@ -1172,18 +1172,18 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                 />
               </div>
 
-              <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <div className="cs-dialog-f flex gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsReleaseModalOpen(false)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg"
+                  className="cs-btn flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50"
+                  className="cs-btn cs-primary flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? 'Releasing...' : 'Release Hold'}
                 </button>

@@ -53,8 +53,10 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const me = shortName(ws.me.name);
   const needOos = !!ss.bad.length && !L.oos && !readOnly;
   const lotDate = L.date ? new Date(L.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-  // Prototype: 3 right-hand columns for the supervisor's spot checks.
+  // Right-hand columns for the supervisor's spot checks: one per spot check (the template's Rules set
+  // how many), at least 3 as in the prototype, at most 10.
   const sps = spotsOf(L);
+  const spCols = Array.from({ length: Math.min(Math.max(3, sps.length), 10) }, (_, j) => j);
   const spotOf = (j: number) => (sps[j] != null ? L.spot[String(sps[j])] : undefined);
 
   const blocks = Array.from({ length: pages }, (_, k) => {
@@ -83,26 +85,26 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <colgroup>
               <col style={{ width: 30 }} /><col style={{ width: 120 }} /><col style={{ width: 150 }} /><col style={{ width: 66 }} />
               {Array.from({ length: PER }, (_, j) => <col key={j} />)}
-              <col style={{ width: 6 }} /><col style={{ width: 34 }} /><col style={{ width: 34 }} /><col style={{ width: 34 }} />
+              <col style={{ width: 6 }} />{spCols.map((j) => <col key={`spc${j}`} style={{ width: 34 }} />)}
             </colgroup>
             <thead>
               <tr>
                 <th>S.No</th><th>Control item</th><th>Content</th><th>Method</th>
                 {idx.map((i) => <th key={i} className="c">{i + 1}</th>)}{padCells('th')}
                 <th className="rbar"></th>
-                {[0, 1, 2].map((j) => <th key={`sp${j}`} className="c sp" title="Supervisor check">{sps[j] != null ? sps[j] + 1 : ''}</th>)}
+                {spCols.map((j) => <th key={`sp${j}`} className="c sp" title="Supervisor check">{sps[j] != null ? sps[j] + 1 : ''}</th>)}
               </tr>
             </thead>
             <tbody>
               {GROUPS.map((g) => (
                 <React.Fragment key={g}>
-                  <tr className="rg"><td colSpan={4 + PER}>{g}</td><td className="rbar"></td><td colSpan={3} className="sphd"></td></tr>
+                  <tr className="rg"><td colSpan={4 + PER}>{g}</td><td className="rbar"></td><td colSpan={spCols.length} className="sphd"></td></tr>
                   {ITEMS.filter((x) => x.g === g).map((x) => (
                     <tr key={x.id}>
                       <td className="c">{ITEMS.indexOf(x) + 1}</td><td><b>{x.t}</b></td><td className="ds">{x.desc}</td><td className="ds">{x.method}</td>
                       {idx.map((i) => cell(i, x.id))}{padCells('td')}
                       <td className="rbar"></td>
-                      {[0, 1, 2].map((j) => {
+                      {spCols.map((j) => {
                         const v = spotOf(j);
                         if (!v) return <td key={`sp${j}`} className="c sp"></td>;
                         return v.r === 'NG' && v.ng.includes(x.id) ? <td key={`sp${j}`} className="c sp ng">✕</td> : <td key={`sp${j}`} className="c sp ok">✓</td>;
@@ -118,7 +120,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                 {idx.map((i) => { const p = L.parts[i]; return p ? (p.r === 'NG' ? <td key={i} className="c ng">✕</td> : <td key={i} className="c ok">✓</td>) : <td key={i} className="c"></td>; })}
                 {padCells('td')}
                 <td className="rbar"></td>
-                {[0, 1, 2].map((j) => {
+                {spCols.map((j) => {
                   const v = spotOf(j);
                   if (!v) return <td key={`sp${j}`} className="c sp"></td>;
                   return v.r === 'NG' ? <td key={`sp${j}`} className="c sp ng">✕</td> : <td key={`sp${j}`} className="c sp ok">✓</td>;
@@ -139,7 +141,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                 })}
                 {padCells('td')}
                 <td className="rbar"></td>
-                {[0, 1, 2].map((j) => {
+                {spCols.map((j) => {
                   // Spot check verdict, styled like the bad-item decisions: A = agree, good; R = found a problem.
                   const v = spotOf(j);
                   if (!v) return <td key={`sp${j}`} className="c sp"></td>;

@@ -239,6 +239,9 @@ def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), cu
         customer_name=payload.customer_name,
         part_category=payload.part_category or "MAIN PART",
         spot_check_count=payload.spot_check_count,
+        lot_size=payload.lot_size,
+        samples_per_lot=payload.samples_per_lot,
+        frequency=(payload.frequency or "").strip() or None,
         qr_code_value=qr_val,
         barcode_value=barcode_val,
         created_by=current_user.user_id
@@ -385,6 +388,9 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
     template.customer_name = payload.customer_name
     template.part_category = payload.part_category
     template.spot_check_count = payload.spot_check_count
+    template.lot_size = payload.lot_size
+    template.samples_per_lot = payload.samples_per_lot
+    template.frequency = (payload.frequency or "").strip() or None
 
     for row in removed:
         db.delete(row)  # safe: nothing is recorded against these rows (checked above)

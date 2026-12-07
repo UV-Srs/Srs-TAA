@@ -473,8 +473,10 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     # Admin layout: the reference grid's S.No / Control item / Content / Method columns.
     fixed = [9 * mm, 29 * mm, 41 * mm, 17 * mm] if admin else [8 * mm, 46 * mm]
     nf = len(fixed)
-    item_w = (width - sum(fixed) - 3 * 7 * mm - 1.5 * mm) / PER
-    spot_cols = [spots[j] if j < len(spots) else None for j in range(3)]
+    # One right-hand column per spot check (the template's Rules set how many): at least 3, at most 10.
+    n_sp = min(max(3, len(spots)), 10)
+    item_w = (width - sum(fixed) - n_sp * 7 * mm - 1.5 * mm) / PER
+    spot_cols = [spots[j] if j < len(spots) else None for j in range(n_sp)]
     for start in range(0, n_items, PER):
         idx = list(range(start, min(n_items, start + PER)))
         pad = PER - len(idx)
@@ -485,7 +487,7 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
         rows, style = [head], []
         bar = nf + PER
         for g in groups:
-            rows.append([Paragraph(esc(g.upper()), S_TH)] + [""] * (nf + PER + 3))
+            rows.append([Paragraph(esc(g.upper()), S_TH)] + [""] * (nf + PER + n_sp))
             r = len(rows) - 1
             style += [("SPAN", (0, r), (bar - 1, r)), ("BACKGROUND", (0, r), (bar - 1, r), SURFACE2)]
             for x in [x for x in items if x["g"] == g]:
@@ -534,7 +536,7 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
                   ("BACKGROUND", (0, n - 2), (-1, n - 1), SURFACE2),
                   ("BACKGROUND", (bar, 0), (bar, -1), INK), ("BACKGROUND", (bar + 1, 0), (-1, n - 3), SPOT_BG),
                   ("LEFTPADDING", (nf, 0), (-1, -1), 0), ("RIGHTPADDING", (nf, 0), (-1, -1), 0)]
-        tbl = Table(rows, colWidths=fixed + [item_w] * PER + [1.5 * mm] + [7 * mm] * 3, repeatRows=1, hAlign="LEFT")
+        tbl = Table(rows, colWidths=fixed + [item_w] * PER + [1.5 * mm] + [7 * mm] * n_sp, repeatRows=1, hAlign="LEFT")
         tbl.setStyle(_base_style(style))
         label = Paragraph(f"<b>Items {idx[0] + 1} – {idx[-1] + 1}</b>", S_TXT)
         story += [Spacer(1, 2 * mm), KeepTogether([label, Spacer(1, 1 * mm), tbl])]

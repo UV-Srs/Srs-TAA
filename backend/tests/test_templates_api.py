@@ -348,3 +348,32 @@ def test_supervisor_and_operator_screens_read_saved_template(client, admin, oper
     assert params["Wall"]["samples"] == ["S1", "S2"]
     assert [c["t"] for c in ws["supChecks"]] == ["Condition"] and ws["supChecks"][0]["samples"] == ["1", "2", "3", "4"]
     assert [i["t"] for i in ws["items"]] == ["Label"]
+
+
+# ── Rules: spot checks, lot size, samples per lot, frequency ─────────────────────────────────────────
+
+def test_rules_default_for_a_new_template(client, admin, make_sheet):
+    sheet = make_sheet([row("Surface")])
+    assert (sheet["spot_check_count"], sheet["lot_size"], sheet["samples_per_lot"], sheet["frequency"]) == (3, 250, None, None)
+
+
+def test_rules_are_saved_and_updated(client, admin, make_sheet):
+    sheet = make_sheet([row("Surface")], spot_check_count=5, lot_size=300, samples_per_lot=10,
+                       frequency="  Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10).  ")
+    got = client.get(f"/api/admin/sheets/{sheet['sheet_id']}", headers=admin).json()
+    assert (got["spot_check_count"], got["lot_size"], got["samples_per_lot"]) == (5, 300, 10)
+    assert got["frequency"] == "Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10)."
+    body = {k: got[k] for k in ("sheet_id", "document_title", "part_no", "part_category")}
+    body.update(control_items=[as_payload(i) for i in got["control_items"]],
+                spot_check_count=2, lot_size=120, samples_per_lot=None, frequency="")
+    r = client.put(f"/api/admin/sheets/{sheet['sheet_id']}", json=body, headers=admin)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert (j["spot_check_count"], j["lot_size"], j["samples_per_lot"], j["frequency"]) == (2, 120, None, None)
+
+
+@pytest.mark.parametrize("field,value", [("lot_size", 0), ("lot_size", 5001), ("samples_per_lot", 0),
+                                         ("samples_per_lot", 51), ("spot_check_count", 0), ("spot_check_count", 51)])
+def test_rules_out_of_range_are_refused(client, admin, field, value):
+    r = client.post("/api/admin/sheets", json=sheet_body([row("Surface")], **{field: value}), headers=admin)
+    assert r.status_code == 422, r.text

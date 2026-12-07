@@ -685,13 +685,14 @@ def sign_supervisor_lot(
         raise HTTPException(status_code=422, detail=(
             f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
-    # The supervisor must spot-check at least SPOT_CHECKS_REQUIRED good items (fewer when the lot has fewer good
-    # items), and on each one every dimension must be measured (a sample reading, or a spot reading).
+    # The supervisor must spot-check the sheet's number of good items (template Rules, spot_check_count; fewer when
+    # the lot has fewer good items), and on each one every dimension must be measured (a sample reading, or a
+    # spot reading).
     def _good(i: int, c: str) -> bool:
         return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
 
     good_cols = [c for i, c in enumerate(columns) if _good(i, c)]
-    required = min(SPOT_CHECKS_REQUIRED, len(good_cols))
+    required = min(spot_limit(batch.template), len(good_cols))
     spots = {c: v for c, v in (review.spot_checks or {}).items() if c in good_cols}
 
     def _measured(c: str) -> bool:
