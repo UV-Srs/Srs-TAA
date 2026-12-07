@@ -269,18 +269,20 @@ export const App: React.FC = () => {
   // Scan tab. The full-screen phone scanner is only for an operator who chose "phone as scanner".
   if (isPhoneScreen && currentUser.role === 'operator' && phoneScannerMode) {
     return (
-      <MobileScannerPage
-        currentUser={currentUser}
-        onLogout={() => { logoutUser(); setCurrentUser(null); resetSession(); }}
-        onExitScannerMode={currentUser.role === 'operator' ? () => setPhoneScannerMode(false) : undefined}
-      />
+      <div className="op-root op-root-contents">
+        <MobileScannerPage
+          currentUser={currentUser}
+          onLogout={() => { logoutUser(); setCurrentUser(null); resetSession(); }}
+          onExitScannerMode={currentUser.role === 'operator' ? () => setPhoneScannerMode(false) : undefined}
+        />
+      </div>
     );
   }
 
   // ---------- Operator layout: home (scan + today + recent lots) <-> checksheet ----------
   if (currentUser.role === 'operator') {
     return (
-      <div className="min-h-screen bg-canvas text-slate-900 flex flex-col font-sans">
+      <div className="op-root min-h-screen bg-canvas text-slate-900 flex flex-col font-sans">
         <Header
           user={currentUser}
           onLogout={handleLogout}
