@@ -9,8 +9,8 @@ interface ScanScreenProps {
 }
 
 /**
- * Supervisor Scan screen, built from the prototype's operator scan screen (opScanScreen) with the
- * operator-only stats, "Your recent lots" and the "Prototype only" hint removed.
+ * Supervisor scan card shown at the top of the dashboard (prototype scanBar(): .home-top.dashscan,
+ * "Scan a lot to review"). There is no separate Scan screen or nav item any more.
  * Camera / photo upload are the prototype's openCamera / tryFrame / handleBarcodeUpload / nativeCamera.
  * The prototype has no visible buttons for those two, so they are added under the type-in box.
  */
@@ -52,14 +52,14 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
   };
 
   return (
-    <div className="home">
-      <div className="home-top">
-        <button className="scancard" onClick={() => setCameraOpen(true)} aria-label="Scan the lot barcode">
+    <>
+      <div className="home-top dashscan">
+        <button className="scancard" onClick={() => setCameraOpen(true)} aria-label="Scan a lot barcode">
           <span className="beam" aria-hidden="true"><span></span></span>
           <span>
             <span className="ready"><i></i>Ready to scan</span>
-            <h2>Scan the lot barcode</h2>
-            <span className="sub">Point the TAA device at the lot label. The inspection opens by itself.</span>
+            <h2>Scan a lot to review</h2>
+            <span className="sub">The lot opens for review straight away.</span>
           </span>
         </button>
         <div className="home-type">
@@ -116,6 +116,6 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
           }}
         />
       )}
-    </div>
+    </>
   );
 };

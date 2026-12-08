@@ -203,12 +203,16 @@ export function svNextTodo(ws: Workspace, l: Lot, from: number): number {
 export const spotsOf = (l: Lot): number[] =>
   Object.keys(l.spot ?? {}).map(Number).filter((k) => !Number.isNaN(k)).sort((a, b) => a - b);
 
-/** How many spot checks the lot's sheet stored (kept for old data; no longer drives the review). */
+/** How many spot checks the lot's sheet asks for (template Rules, set by the admin; 3 by default). */
 export const spotLimitOf = (l: Lot): number =>
   Number.isInteger(l.spotLimit) && l.spotLimit > 0 ? l.spotLimit : DEFAULT_SPOT_CHECKS;
 
-/** Spot checks are auto-picked by the system at submit time; none required manually. */
-export const spotsNeeded = (_l: Lot): number => 0;
+/** Default number of spot checks when a lot arrives without its sheet's number (same as the server). */
+export const SPOT_CHECKS_REQUIRED = DEFAULT_SPOT_CHECKS;
+
+/** Spot checks required to Save: the sheet's number, or fewer when the lot has fewer good (non-rejected) items. */
+export const spotsNeeded = (l: Lot): number =>
+  Math.min(spotLimitOf(l), l.parts.filter((p, k) => !!p && p.r === 'OK' && !supRejected(l, k)).length);
 
 // ---------------------------------------------------------------------------
 // Prototype v2 review: every item of the lot in the list, with the supervisor's status.
@@ -394,7 +398,7 @@ export function svProgress(ws: Workspace, l: Lot) {
     /** Readings the operator didn't enter (the supervisor can't enter them). */
     opMissing,
     /** Everything the supervisor can do is done (what Save requires). */
-    ready: dec === b.length,
+    ready: dec === b.length && spot >= spotNeed,
   };
 }
 

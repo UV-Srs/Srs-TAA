@@ -50,7 +50,30 @@ def client():
     os.environ["DATABASE_URL"] = TEST_DB_URL
     os.environ.setdefault("SECRET_KEY", "test-secret-key")
     from fastapi.testclient import TestClient
+    from backend.app import config
     from backend.app.main import app
+
+    # These tests share one database and create and work on many lots as the same few users, so the daily
+    # lot quota (2 per user per day) is lifted for them. test_quota*.py pin the real limits themselves.
+    config.LOT_SCAN_LIMIT = 10_000
+    config.LOT_CREATE_LIMIT = 10_000
+
+    # The app creates no accounts, so the tests make theirs in their own disposable database.
+    from backend.app.auth import hash_password
+    from backend.app.database import SessionLocal
+    from backend.app.models import User
+
+    db = SessionLocal()
+    try:
+        for username, password, full_name, role in (("yuvraj", "uv@123", "Yuvraj Singh", "admin"),
+                                                    ("rohit sharma", "rohit@123", "Rohit Sharma", "supervisor"),
+                                                    ("santosh", "santosh@123", "Santosh", "operator")):
+            if not db.query(User).filter(User.username == username).first():
+                db.add(User(username=username, full_name=full_name, password_hash=hash_password(password),
+                            role=role, is_active=True))
+        db.commit()
+    finally:
+        db.close()
 
     with TestClient(app) as c:
         yield c
@@ -64,14 +87,14 @@ def _login(client, username, password):
 
 @pytest.fixture(scope="session")
 def admin(client):
-    return _login(client, "admin", "admin123")
+    return _login(client, "yuvraj", "uv@123")
 
 
 @pytest.fixture(scope="session")
 def operator(client):
-    return _login(client, "operator", "oper123")
+    return _login(client, "santosh", "santosh@123")
 
 
 @pytest.fixture(scope="session")
 def supervisor(client):
-    return _login(client, "supervisor", "super123")
+    return _login(client, "rohit sharma", "rohit@123")

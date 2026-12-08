@@ -1,6 +1,5 @@
 from datetime import datetime, timedelta
 import re
-import random
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,20 +18,20 @@ from backend.app.schemas import (
 )
 from backend.app.auth import require_supervisor
 from backend.app.audit import log_audit
+from backend.app import quota
 from backend.app.notifications import send_notification
 from backend.app.live_sync import notify_live
 from backend.app import supervisor_locks
 from backend.app.supervisor_workspace import (
     COMPLETED, PROTO_STATUS, REVIEWABLE, build_workspace, get_review, is_dimension, is_visual,
     lot_items, reading_status, sample_columns, serialize_lot, serialize_template, short_name, spot_limit, spots_needed, MIN_REMARK_LEN,
+    SPOT_CHECKS_REQUIRED,
     remark_check_ids,
 )
 from backend.app.supervisor_report_pdf import generate_supervisor_report_pdf
 
 router = APIRouter(prefix="/api/supervisor", tags=["Supervisor Workflow"])
 
-# Spot checks the system picks at random when the supervisor saves a lot.
-AUTO_SPOT_PICKS = 3
 
 @router.post("/batches/{batch_id}/review-field")
 def review_single_field(
@@ -48,6 +47,8 @@ def review_single_field(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    # Daily lot quota: this older call has no open step or lock, so it is gated here.
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
     rev_dict = dict(batch.supervisor_reviews or {})
     rev_dict[payload.field_key] = payload.review
@@ -92,6 +93,8 @@ def review_batch(
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="Batch not found")
+    # Daily lot quota: this older call has no open step or lock, so it is gated here.
+    quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == batch.sheet_id).first()
     decision_val = payload.decision.upper()
@@ -327,6 +330,9 @@ def open_supervisor_lot(
     if not supervisor_locks.can_acquire(review, current_user):
         raise _lock_conflict(db, review)
 
+    # Daily lot quota: counted only now that the lot is really open to this supervisor (a lock held by
+    # someone else, above, costs nothing). Reopening the same lot today is free.
+    quota.consume(db, current_user, quota.action_for(current_user), batch)
     supervisor_locks.acquire(review, current_user)
     if batch.status in ("OPERATOR_APPROVED", "OPERATOR_REJECTED"):
         # Prototype supSeen=true: the lot moves from New to Pending.
@@ -679,26 +685,34 @@ def sign_supervisor_lot(
         raise HTTPException(status_code=422, detail=(
             f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
-    # Spot checks the supervisor marked stay as they are. If none were marked, the system picks up to 3 at
-    # random from good items (not rejected) where the supervisor entered at least one reading.
-    sup_dims = [li["dims"][str(it.item_id)] for it in li["dims_items"] if it.assigned_role == "supervisor"]
-    sup_chk = list(li["sup_checks"].values())
-
-    def _filled(k: int) -> bool:
-        return (any(k < len(v) and v[k] is not None for v in sup_dims)
-                or any(k < len(v) and v[k] is not None for v in sup_chk))
-
+    # The supervisor must spot-check the sheet's number of good items (template Rules, spot_check_count; fewer when
+    # the lot has fewer good items), and on each one every dimension must be measured (a sample reading, or a
+    # spot reading).
     def _good(i: int, c: str) -> bool:
         return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
 
-    marked = {c: v for c, v in (review.spot_checks or {}).items()
-              if c in columns and _good(columns.index(c), c)}
-    if marked:
-        spots = marked
-    else:
-        good_cols = [c for i, c in enumerate(columns) if _good(i, c) and _filled(i)]
-        picks = random.sample(good_cols, min(AUTO_SPOT_PICKS, len(good_cols)))
-        spots = {c: {"r": "OK", "ng": [], "dims": {}} for c in picks}
+    good_cols = [c for i, c in enumerate(columns) if _good(i, c)]
+    required = min(spot_limit(batch.template), len(good_cols))
+    spots = {c: v for c, v in (review.spot_checks or {}).items() if c in good_cols}
+
+    def _measured(c: str) -> bool:
+        i = columns.index(c)
+        spot_dims = spots[c].get("dims") or {}
+        for it in li["dims_items"]:
+            pid = str(it.item_id)
+            vals = li["dims"][pid]
+            v = vals[i] if i < len(vals) else None
+            if v is None:
+                v = spot_dims.get(pid)
+            if v is None:
+                return False
+        return True
+
+    complete = [c for c in spots if _measured(c)]
+    if len(complete) < required:
+        raise HTTPException(status_code=422, detail=(
+            f"Spot checks: {len(complete)} of {required} complete. Mark at least {required} good "
+            f"item{'s' if required != 1 else ''} as spot checks and enter every measurement on each."))
     review.spot_checks = spots
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")

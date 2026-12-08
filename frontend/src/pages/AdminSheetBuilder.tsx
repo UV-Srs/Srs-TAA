@@ -8,6 +8,7 @@ import { TFTScannerModal } from '../components/TFTScannerModal';
 import { TemplateList } from '../components/templates/TemplateList';
 import { TemplateEditor } from '../components/templates/TemplateEditor';
 import { ConfirmDialog } from '../components/templates/ui';
+import '../admin/templates.css';
 import {
   applyKind, blankTemplate, createItem, duplicateItem, generateSheetId, mapServerErrors, moveWithinSection, standardItems,
   snapshot, toDraft, toPayload, validate, withServerErrors,
@@ -318,49 +319,43 @@ export const AdminSheetBuilder: React.FC = () => {
   // ── Render ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="py-24 text-center" role="status">
-        <div className="w-7 h-7 border-2 border-[var(--line2)] border-t-[var(--primary)] rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-sm text-[var(--muted)]">Loading templates...</p>
+      <div className="sv-page">
+        <div className="adm-loading" role="status">
+          <div className="adm-spin" />
+          Loading templates...
+        </div>
       </div>
     );
   }
 
   if (loadError) {
     return (
-      <div className="sv-card max-w-md mx-auto text-center space-y-3 !p-6">
-        <AlertCircle className="w-8 h-8 text-[var(--ng)] mx-auto" />
-        <p className="text-sm font-semibold text-[var(--ink)]">Could not load templates</p>
-        <p className="sub">{loadError}</p>
-        <button type="button" className="btn primary sm" onClick={() => window.location.reload()}>Try again</button>
+      <div className="sv-page">
+        <div className="empty" style={{ textAlign: 'center' }}>
+          <AlertCircle className="w-8 h-8" style={{ color: 'var(--ng)', margin: '0 auto 10px' }} />
+          <h3>Could not load templates</h3>
+          <p className="sub" style={{ margin: '4px 0 16px' }}>{loadError}</p>
+          <button type="button" className="btn primary" onClick={() => window.location.reload()}>Try again</button>
+        </div>
       </div>
     );
   }
 
+  const notice = banner && (
+    <div
+      role={banner.type === 'error' ? 'alert' : 'status'}
+      className={`listmsg tp-msg ${banner.type === 'error' ? 'bad' : ''}`}
+    >
+      {banner.type === 'success' ? <CheckCircle2 className="w-4 h-4" style={{ flex: 'none' }} /> : <AlertCircle className="w-4 h-4" style={{ flex: 'none' }} />}
+      <span>{banner.text}</span>
+      <button type="button" className="ghost" onClick={() => setBanner(null)} aria-label="Dismiss message">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+
   return (
-    <div className="space-y-5">
-      <div className="pb-3 border-b border-[var(--line)]">
-        <h2>Templates</h2>
-        <p className="sub mt-0.5">Define what operators check, what supervisors verify, and the rules that apply.</p>
-      </div>
-
-      {banner && (
-        <div
-          role={banner.type === 'error' ? 'alert' : 'status'}
-          className={`p-3.5 rounded-xl text-sm flex items-start gap-2.5 border ${
-            banner.type === 'success'
-              ? 'border-[var(--ok)] bg-[var(--ok-bg)] text-[var(--ok)]'
-              : 'border-[var(--ng)] bg-[var(--ng-bg)] text-[var(--ng)]'
-          }`}
-        >
-          {banner.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
-          <span className="font-medium flex-1">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss message" className="shrink-0 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-5 items-start">
+    <div className="tp-wrap">
         <TemplateList
           sheets={sheets}
           selectedId={selectedId}
@@ -374,8 +369,10 @@ export const AdminSheetBuilder: React.FC = () => {
           onNew={() => guard(() => openBlank())}
         />
 
+        <div className="tp-right">
         <TemplateEditor
           key={editorKey}
+          notice={notice}
           draft={draft}
           isNew={isNew}
           dirty={dirty}
@@ -404,7 +401,7 @@ export const AdminSheetBuilder: React.FC = () => {
           onItemDuplicate={handleDuplicate}
           onItemDelete={(uid) => setDeleteUid(uid)}
         />
-      </div>
+        </div>
 
       {/* Dialogs */}
       {pendingDiscard && (

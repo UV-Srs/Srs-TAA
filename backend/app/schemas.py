@@ -203,8 +203,12 @@ class SheetTemplateCreate(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    # Kept only so saved templates round-trip; spot checks are now picked by the system at Save.
-    spot_check_count: int = Field(default=5, ge=1, le=100)
+    # Rules: measured spot checks the supervisor must do per lot (fewer when the lot has fewer good parts),
+    # standard lot size (pre-filled for new batches), samples per supervisor dimension, frequency text.
+    spot_check_count: int = Field(default=3, ge=1, le=50)
+    lot_size: int = Field(default=250, ge=1, le=5000)
+    samples_per_lot: Optional[int] = Field(default=None, ge=1, le=50)
+    frequency: Optional[str] = Field(default=None, max_length=500)
     control_items: List[ControlItemCreate] = Field(default=[], min_length=1)
 
     @field_validator("sheet_id")
@@ -262,7 +266,10 @@ class SheetTemplateResponse(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    spot_check_count: int = 5
+    spot_check_count: int = 3
+    lot_size: int = 250
+    samples_per_lot: Optional[int] = None
+    frequency: Optional[str] = None
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
@@ -335,6 +342,13 @@ class AttachmentResponse(BaseModel):
     file_path: str
     file_name: Optional[str] = None
     uploaded_at: Optional[datetime] = None
+
+    @field_validator("file_path")
+    @classmethod
+    def _signed_link(cls, v: str) -> str:
+        # The browser gets a short-lived signed link; the database keeps the plain path.
+        from backend.app.upload_security import sign_upload_url
+        return sign_upload_url(v) or v
 
     class Config:
         from_attributes = True

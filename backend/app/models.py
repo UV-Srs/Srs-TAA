@@ -1,6 +1,6 @@
 from datetime import datetime
 from sqlalchemy import (
-    Column, Integer, BigInteger, String, Text, Boolean, DateTime,
+    Column, Integer, BigInteger, String, Text, Boolean, DateTime, Date,
     ForeignKey, Float, JSON, UniqueConstraint
 )
 from sqlalchemy.orm import relationship
@@ -41,7 +41,14 @@ class SheetTemplate(Base):
     external_barcode = Column(String(255), nullable=True)
     is_default = Column(Boolean, nullable=False, default=False)
     # How many good items the supervisor must spot check per lot (admin-editable per sheet, e.g. 5 or 10).
-    spot_check_count = Column(Integer, nullable=False, default=5, server_default="5")
+    # Rules (admin Templates screen). spot_check_count: measured spot checks the supervisor must do per lot.
+    spot_check_count = Column(Integer, nullable=False, default=3, server_default="3")
+    # Standard parts per lot; pre-filled when a batch is created.
+    lot_size = Column(Integer, nullable=False, default=250, server_default="250")
+    # Sample parts measured for every supervisor dimension (None: each dimension keeps its own count).
+    samples_per_lot = Column(Integer, nullable=True)
+    # Free text, e.g. "Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10)."
+    frequency = Column(String(500), nullable=True)
     created_by = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -242,6 +249,27 @@ class AuditLog(Base):
 
     # Relationships
     user = relationship("User", back_populates="audit_logs")
+
+class LotQuotaUse(Base):
+    """One row each time a user uses a daily lot slot (first open of a lot, or creation of a lot) that day.
+
+    The unique key makes a repeat open of the same lot on the same day free. The username and role are
+    copied so the usage history survives the account being deleted.
+    """
+    __tablename__ = "lot_quota_uses"
+    __table_args__ = (
+        UniqueConstraint("user_id", "action", "batch_id", "quota_day", name="uq_lot_quota_user_action_batch_day"),
+    )
+
+    use_id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True, index=True)
+    username = Column(String(100), nullable=True)
+    role = Column(String(20), nullable=True)
+    action = Column(String(10), nullable=False)  # 'SCAN' (open a lot) | 'CREATE' (create a lot)
+    batch_id = Column(Integer, ForeignKey("inspection_batches.batch_id", ondelete="SET NULL"), nullable=True)
+    lot_number = Column(String(100), nullable=True)
+    quota_day = Column(Date, nullable=False, index=True)  # the India-time calendar day it counted against
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 class SupervisorLotReview(Base):
     """

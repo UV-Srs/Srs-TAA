@@ -23,6 +23,9 @@ class LiveConnectionManager:
             self._user_map[websocket] = user_id
         logger.info(f"[LiveSync] Client connected (user_id={user_id}). Total: {len(self.active_connections)}")
 
+    def count_for_user(self, user_id: int) -> int:
+        return sum(1 for uid in self._user_map.values() if uid == user_id)
+
     def disconnect(self, websocket: WebSocket):
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)

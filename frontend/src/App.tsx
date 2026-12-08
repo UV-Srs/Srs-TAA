@@ -1,17 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User, InspectionBatch, QRResolveResult } from './types';
 import { getCurrentStoredUser, logoutUser, fetchBatches, fetchProgressDashboard, startInspectionFromTemplate, fetchPendingScan, apiRequest, openBatchWorkflow } from './api';
 import { onBatchCreated, onBatchUpdated, onSheetUpdated, onScanNotFound, liveSync } from './liveSync';
 import { guardedNavigate } from './lib/navGuard';
 import { Header } from './components/Header';
 import { UniversalScanBar } from './components/UniversalScanBar';
-import { BatchSidebar } from './components/BatchSidebar';
 import { Sidebar } from './components/Sidebar';
-import { AdminScanPage } from './pages/AdminScanPage';
 import { CreateBatchModal } from './components/CreateBatchModal';
 import { LoginPage } from './pages/LoginPage';
 import { ChecksheetView } from './pages/ChecksheetView';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { AdminLots } from './pages/AdminLots';
+import { AdminLotView } from './pages/AdminLotView';
 import { AdminSheetBuilder } from './pages/AdminSheetBuilder';
 import { AdminUserManagement } from './pages/AdminUserManagement';
 import { AuditLogsView } from './pages/AuditLogsView';
@@ -20,6 +20,10 @@ import { MobileScannerPage } from './pages/MobileScannerPage';
 import { SupervisorApp } from './supervisor/SupervisorApp';
 import { OperatorHome } from './pages/OperatorHome';
 import { OperatorInspection } from './pages/OperatorInspection';
+// Admin portal styles (reference design). Every rule is limited to .adm-root, so operator and
+// supervisor screens are not affected.
+import './admin/admin.css';
+import './admin/admin-additions.css';
 
 function isMobileDevice() {
   return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -49,6 +53,8 @@ export const App: React.FC = () => {
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [currentBatchId, setCurrentBatchId] = useState<number | null>(null);
+  // Admin Lots tab: false = the list of all lots, true = one lot's checksheet.
+  const [lotDetail, setLotDetail] = useState<boolean>(false);
   const [batches, setBatches] = useState<InspectionBatch[]>([]);
   // Phones: operators inspect directly; they can opt into "phone as scanner for a desktop" mode
   const [phoneScannerMode, setPhoneScannerMode] = useState<boolean>(false);
@@ -57,6 +63,22 @@ export const App: React.FC = () => {
   const [createBatchCode, setCreateBatchCode] = useState<string>('');
   const [createBatchSheetId, setCreateBatchSheetId] = useState<string>('');
   const [createBatchLinkBarcode, setCreateBatchLinkBarcode] = useState<string>('');
+
+  // Admin portal: the nav and the page scroll below the sticky header, so the page area needs the
+  // header's real height (--hdr, used by the reference CSS). Measured, so it stays right if it wraps.
+  const admRootRef = useRef<HTMLDivElement | null>(null);
+  const isAdminLayout = currentUser?.role === 'admin' && !isPhoneScreen;
+  useEffect(() => {
+    const root = admRootRef.current;
+    const header = root?.querySelector<HTMLElement>('[data-adm-header]');
+    if (!root || !header) return;
+    const measure = () => root.style.setProperty('--hdr', `${Math.round(header.getBoundingClientRect().height)}px`);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, [currentUser?.user_id, isAdminLayout]);
 
   // Verify stored token with backend on startup — prevents stale/expired token from bypassing login
   useEffect(() => {
@@ -85,6 +107,7 @@ export const App: React.FC = () => {
   const handleBatchCreatedFromModal = (newBatchId: number) => {
     setIsCreateBatchOpen(false);
     setCurrentBatchId(newBatchId);
+    setLotDetail(true);
     setActiveTab('sheet');
     loadBatches();
   };
@@ -117,7 +140,10 @@ export const App: React.FC = () => {
   // Polling fallback: catches SCAN_NOT_FOUND events if WebSocket missed them
   useEffect(() => {
     if (!currentUser || isMobileDevice()) return;
+    // The WebSocket normally delivers this instantly; this poll is only a safety net, so it is slow and
+    // idle while the tab is hidden (it used to run every 2 seconds on every desktop).
     const interval = setInterval(async () => {
+      if (document.hidden) return;
       try {
         const scan = await fetchPendingScan();
         if (!scan) return;
@@ -125,7 +151,7 @@ export const App: React.FC = () => {
           handleOpenCreateBatch(scan.raw_code, '', scan.raw_code);
         }
       } catch {}
-    }, 2000);
+    }, 10000);
     return () => clearInterval(interval);
   }, [currentUser]);
 
@@ -172,12 +198,15 @@ export const App: React.FC = () => {
 
   // Every in-app tab change goes through here so a screen with unsaved work can ask first.
   const requestTab = (tab: string) => guardedNavigate(() => setActiveTab(tab));
+  // Left nav: Lots always opens the list of all lots.
+  const navTab = (tab: string) => guardedNavigate(() => { if (tab === 'sheet') setLotDetail(false); setActiveTab(tab); });
 
   const handleSelectBatchByCode = (batchCode: string) => {
     const found = batches.find((b) => b.lot_number === batchCode || b.lot_number === `TAA-${batchCode}`);
     if (found) {
       guardedNavigate(() => {
         setCurrentBatchId(found.batch_id);
+        setLotDetail(true);
         setActiveTab('sheet');
       });
     }
@@ -193,6 +222,7 @@ export const App: React.FC = () => {
       await claimForOperator(batch_id);
       await loadBatches();
       setCurrentBatchId(batch_id);
+      setLotDetail(true);
       setActiveTab('sheet');
     } catch (err) {
       console.error('Failed to open checksheet for scanned part:', err);
@@ -202,6 +232,7 @@ export const App: React.FC = () => {
   const handleOpenBatch = (bId: number) => {
     guardedNavigate(async () => {
       setCurrentBatchId(bId);
+      setLotDetail(true);
       setActiveTab('sheet');
       await claimForOperator(bId);
       loadBatches();
@@ -238,18 +269,20 @@ export const App: React.FC = () => {
   // Scan tab. The full-screen phone scanner is only for an operator who chose "phone as scanner".
   if (isPhoneScreen && currentUser.role === 'operator' && phoneScannerMode) {
     return (
-      <MobileScannerPage
-        currentUser={currentUser}
-        onLogout={() => { logoutUser(); setCurrentUser(null); resetSession(); }}
-        onExitScannerMode={currentUser.role === 'operator' ? () => setPhoneScannerMode(false) : undefined}
-      />
+      <div className="op-root op-root-contents">
+        <MobileScannerPage
+          currentUser={currentUser}
+          onLogout={() => { logoutUser(); setCurrentUser(null); resetSession(); }}
+          onExitScannerMode={currentUser.role === 'operator' ? () => setPhoneScannerMode(false) : undefined}
+        />
+      </div>
     );
   }
 
   // ---------- Operator layout: home (scan + today + recent lots) <-> checksheet ----------
   if (currentUser.role === 'operator') {
     return (
-      <div className="min-h-screen bg-canvas text-slate-900 flex flex-col font-sans">
+      <div className="op-root min-h-screen bg-canvas text-slate-900 flex flex-col font-sans">
         <Header
           user={currentUser}
           onLogout={handleLogout}
@@ -299,7 +332,7 @@ export const App: React.FC = () => {
   const onHoldCount = batches.filter((b) => (b.status as string) === 'ON_HOLD' || (b.status as string) === 'hold').length;
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans">
+    <div className="adm-root adm-app" ref={admRootRef}>
       {/* Top Header */}
       <Header
         user={currentUser}
@@ -309,62 +342,43 @@ export const App: React.FC = () => {
         onSelectBatchByCode={handleSelectBatchByCode}
       />
 
-      {/* Search / scan lives in the admin Scan tab. On the other tabs a hardware scanner
+      {/* The scan card and type-in box are on the Dashboard. On every tab a hardware scanner
           (keyboard wedge) still opens the scanned lot, with no visible bar (FR-017 - FR-019). */}
-      {!(currentUser.role === 'admin' && activeTab === 'scan') && (
-        <UniversalScanBar
-          variant={currentUser.role === 'admin' ? 'listener' : 'bar'}
-          currentUser={currentUser}
-          onBatchResolved={handleOpenBatch}
-          onTemplateResolved={handleTemplateResolved}
-          onRequestCreateBatch={(code) => handleOpenCreateBatch(code, '', code)}
-        />
-      )}
+      <UniversalScanBar
+        variant={currentUser.role === 'admin' ? 'listener' : 'bar'}
+        currentUser={currentUser}
+        onBatchResolved={handleOpenBatch}
+        onTemplateResolved={handleTemplateResolved}
+        onRequestCreateBatch={(code) => handleOpenCreateBatch(code, '', code)}
+      />
 
-      {/* Global Body: Sidebar (220px) + Main Content Area */}
-      <div className="flex-1 flex min-h-[calc(100vh-115px)]">
+      {/* Body: left nav + page (reference .svshell / .svnav2 / .svbody) */}
+      <div className="svshell">
         <Sidebar
           user={currentUser}
           activeTab={activeTab}
-          setActiveTab={requestTab}
+          setActiveTab={navTab}
           onHoldCount={onHoldCount}
         />
 
-        {/* Main Workspace Canvas */}
-        <main className="svbody flex-1 min-w-0 p-3 sm:p-5 lg:p-6 w-full max-w-[1400px] mx-auto">
-          {activeTab === 'sheet' && (
-            <div className="flex flex-col lg:flex-row gap-5 items-start">
-              {/* Left Queue Sidebar (Ready for inspection / Awaiting review / All batches + Progress) */}
-              <BatchSidebar
-                batches={batches}
-                selectedBatchId={currentBatchId}
-                currentUser={currentUser}
-                onSelectBatch={(bId) => setCurrentBatchId(bId)}
-                progressSummary={progressSummary}
-              />
-
-              {/* Right Main Checksheet Matrix & Approval Ledger */}
-              <div className="flex-1 min-w-0 w-full">
-                {currentBatchId ? (
-                  <ChecksheetView
-                    batchId={currentBatchId}
-                    currentUser={currentUser}
-                    onBatchUpdated={loadBatches}
-                  />
-                ) : (
-                  <div className="p-8 text-center text-[var(--muted)] border border-dashed border-[var(--line)] rounded-2xl bg-[var(--surface)]">
-                    No batch selected. Scan a code or pick one from the queue.
-                  </div>
-                )}
-              </div>
-            </div>
+        {/* Page area: each page renders its own reference wrapper (.sv-page, .tp-wrap ...) */}
+        <main className="svbody">
+          {/* Lots (reference admLots / admLot): the list of all lots, or one lot's checksheet */}
+          {activeTab === 'sheet' && (!lotDetail || !currentBatchId) && (
+            <AdminLots
+              onOpenLot={(bId) => {
+                setCurrentBatchId(bId);
+                setLotDetail(true);
+              }}
+            />
           )}
-
-          {activeTab === 'scan' && currentUser.role === 'admin' && (
-            <AdminScanPage
-              onBatchResolved={handleOpenBatch}
-              onTemplateResolved={handleTemplateResolved}
-              onUnregistered={(code) => handleOpenCreateBatch(code, '', code)}
+          {activeTab === 'sheet' && lotDetail && currentBatchId && (
+            <AdminLotView
+              key={currentBatchId}
+              batchId={currentBatchId}
+              currentUser={currentUser}
+              onBack={() => guardedNavigate(() => setLotDetail(false))}
+              onBatchUpdated={loadBatches}
             />
           )}
 
@@ -372,11 +386,17 @@ export const App: React.FC = () => {
             <AdminDashboard
               onSelectBatch={(bId) => {
                 setCurrentBatchId(bId);
+                setLotDetail(true);
                 setActiveTab('sheet');
               }}
               onFilterLots={() => {
+                setLotDetail(false);
                 setActiveTab('sheet');
               }}
+              onBatchResolved={handleOpenBatch}
+              onTemplateResolved={handleTemplateResolved}
+              onUnregistered={(code) => handleOpenCreateBatch(code, '', code)}
+              onOpenTeam={() => requestTab('users')}
             />
           )}
 
@@ -395,15 +415,16 @@ export const App: React.FC = () => {
           {activeTab === 'notifications' && currentUser.role === 'admin' && (
             <NotificationsView onOpenLot={handleSelectBatchByCode} />
           )}
+          {/* Powered by footer (scrolls with the page) */}
+          {activeTab !== 'builder' && !(activeTab === 'sheet' && lotDetail && currentBatchId) && (
+            <footer className="adm-foot no-print">
+              <span>Powered by</span>
+              <img src="/srs-logo.png" alt="SRS Consulting" />
+              <b>SRS Consulting Inc.</b>
+            </footer>
+          )}
         </main>
       </div>
-
-      {/* Powered by footer */}
-      <footer className="flex items-center justify-center gap-2 py-2 border-t border-[var(--line)] bg-[var(--surface)] text-[var(--muted)] text-xs select-none">
-        <span>Powered by</span>
-        <img src="/srs-logo.png" alt="SRS Consulting" className="h-5 w-5 object-contain" />
-        <span className="font-semibold text-[var(--ink)]">SRS Consulting Inc.</span>
-      </footer>
 
       {/* CreateBatchModal — opens when an unregistered barcode is scanned */}
       {isCreateBatchOpen && (

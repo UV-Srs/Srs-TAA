@@ -37,7 +37,6 @@ Srs-TAA/
 │   │   ├── models.py / schemas.py / database.py
 │   │   ├── db_base.py        # the SQLAlchemy Base, free of side effects (used by Alembic)
 │   │   ├── migrations_check.py  # read-only schema version / drift checks
-│   │   ├── seed_data.py      # Demo users + reference IFM template
 │   │   ├── live_sync.py      # WebSocket connection manager
 │   │   ├── export_pdf.py / export_excel.py / checksheet_report.py
 │   │   └── routes/           # auth, admin, batch, operator, supervisor, qr, sync, notification
@@ -55,17 +54,6 @@ Srs-TAA/
 ```
 
 ---
-
-## 2. Default Accounts
-
-Seeded automatically on first start.
-
-| Role | Username | Password | Person | Capabilities |
-|---|---|---|---|---|
-| **Admin** | `yuvraj` | `uv@123` | Yuvraj Singh | Full system configuration, Checksheet builder, QR engine, progress dashboard, user lifecycle, PDF/Excel/CSV export |
-| **Supervisor** | `rohit sharma` | `rohit@123` | Rohit Kumar Sharma | Lot review, batch approval, quarantine hold, spot checks, supervisor PDF report |
-| **Operator** | `santosh` | `santosh@123` | Santosh | TFT QR scanning, full-sheet completion, tolerance validation, photo evidence capture, approve/reject |
-
 > Change these passwords before deploying to a shared or production environment.
 
 ---
@@ -193,6 +181,23 @@ docker rm -f taa-test-pg
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Login session length (24 h) |
 | `HOST` / `PORT` | `0.0.0.0` / `8000` | Server bind address (environment variables read by `run.py`) |
+| `APP_ENV` | `development` | `production` makes the app refuse to start with a weak `SECRET_KEY` and turns the API docs off |
+| `TRUSTED_PROXIES` | – | Addresses of your reverse proxy (comma list). `X-Forwarded-For` is believed only from these |
+| `CORS_ORIGINS` | – | Other websites allowed to call the API (comma list). Empty = same site only |
+| `ENABLE_DOCS` | `false` in production | `true` shows `/docs` and `/openapi.json` |
+| `RATE_LIMIT_MODE` | `log` | `log` records over-limit requests; `enforce` blocks them with HTTP 429 |
+| `RATE_LIMIT_IP_PER_MIN` | `3000` | Ceiling for one address (an office sharing one IP needs it high) |
+| `RATE_LIMIT_ENABLED` | `true` | `false` switches the rate limits off (the sign-in lockout stays on) |
+| `RATE_LIMIT_<GROUP>` | see below | Limit per route group, as `requests/seconds`, several allowed: `RATE_LIMIT_SCAN=60/60,10/1`. Groups and defaults: `ANONYMOUS` 120/60, `READS` 300/60, `WRITES` 120/60, `SCAN` 60/60,10/1, `PENDING_SCAN` 60/60, `CELL` 300/60, `SUBMIT` 20/60, `UPLOAD` 20/60,200/86400, `EXPORT` 10/60, `ADMIN_WRITE` 30/60, `SYNC` 10/60 |
+| `LOGIN_MAX_FAILS` / `LOGIN_IP_MAX_FAILS` | `5` / `20` | Wrong passwords allowed per username+address / per address inside the window |
+| `LOGIN_WINDOW_SECONDS` | `900` | The window for the two numbers above (and for the admin alert) |
+| `LOGIN_LOCK_SECONDS` | `60,300,900` | Lock time after each repeat lockout (the last value repeats) |
+| `FAILED_LOGIN_ALERT_AFTER` | `5` | Admins are alerted after this many failures for one username |
+| `RATE_LIMIT_STRIKES_BEFORE_BLOCK` / `RATE_LIMIT_BLOCK_SECONDS` | `30` / `3600` | Over-limit hits in 10 minutes that earn a visitor address a temporary block / how long it lasts |
+| `MAX_UPLOAD_MB` / `MAX_BODY_KB` | `10` / `1024` | Largest photo / largest ordinary request body |
+| `UPLOAD_URL_TTL_SECONDS` | `600` | How long a photo link stays valid |
+| `WS_MAX_CONNECTIONS_PER_USER` | `5` | Live-update connections per user |
+| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `2` / `2` | Different lots an operator or supervisor may open per day / an admin may create per day |
 
 **Using PostgreSQL locally:** create the database first, then set `DB_TYPE=postgresql` and the `DB_*` values.
 
@@ -200,11 +205,36 @@ docker rm -f taa-test-pg
 createdb -U postgres taa_inspection
 ```
 
-Tables are created by migrations (`alembic upgrade head`, see **Section 6**). The application no longer creates or alters tables itself. The demo users are added automatically on startup, after the schema check passes.
+Tables are created by migrations (`alembic upgrade head`, see **Section 6**). The application no longer creates or alters tables itself. The application never inserts data, not even users: create the first administrator yourself:
+
+```bash
+python -c "import bcrypt; print(bcrypt.hashpw(b'ChooseAStrongPassword', bcrypt.gensalt()).decode())"
+psql -U postgres -d taa_inspection -c "INSERT INTO users (username, full_name, password_hash, role, is_active) VALUES ('admin', 'Administrator', '<paste the hash>', 'admin', true);"
+```
 
 > **Already have a database with data?** Do not run `alembic upgrade head` on it. Follow *Adopting an existing database* in Section 6 first. The app refuses to start on an unmarked database.
 
 ---
+
+## Production security
+
+The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx.conf.example`) and set:
+
+1. `APP_ENV=production` and a random `SECRET_KEY` of 32+ characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). The app will not start otherwise.
+2. `TRUSTED_PROXIES` to the proxy's address, so the real client address is used for limits and the audit log. Start the app with `python run.py` (the Docker image does); if you run `uvicorn` yourself add `--no-proxy-headers`, otherwise uvicorn believes `X-Forwarded-For` from 127.0.0.1 on its own.
+3. `CORS_ORIGINS` only if another website must call the API.
+4. Create the first administrator by hand (the app creates no accounts), then add everyone else from the Team screen. Use strong passwords.
+
+**What is enforced**
+- Every `/api` route needs a login token except `POST /api/auth/login`. `backend/tests/test_security.py` fails if a new route is added without one.
+- Sign-in lockout: 5 wrong passwords in 15 minutes locks that username from that address for 1, then 5, then 15 minutes; 20 failures from one address locks it. Always enforced. An admin can clear all lockouts with `POST /api/admin/security/reset-login-lockouts`, or restart the app.
+- Per-user rate limits by route group (scan, saving readings, submit/sign, uploads, exports, admin changes, general reads), and a per-address limit for visitors without a login. Over the limit: HTTP 429 with `Retry-After`. Each one is recorded as `RATE_LIMITED` in the audit log.
+- Photos: images only (JPG/PNG/WebP, checked by content), 10 MB maximum, and read back only through short-lived signed links.
+- Live-update connections: 5 per user.
+
+**Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit with the matching `RATE_LIMIT_<GROUP>` setting, then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
+
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (2) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (2) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/2" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 
@@ -293,12 +323,12 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 | Piece | What it does |
 |---|---|
 | `alembic.ini`, `backend/migrations/` | Alembic configuration, `env.py`, and the migration files. `0001_baseline.py` is the complete schema as it exists today. |
-| `backend/app/db_base.py` | The SQLAlchemy `Base`, on its own. Alembic loads the models through it, so it never imports `main.py`, opens the app's engine, creates tables or seeds data. |
+| `backend/app/db_base.py` | The SQLAlchemy `Base`, on its own. Alembic loads the models through it, so it never imports `main.py`, opens the app's engine, creates tables or inserts data. |
 | `backend/app/migrations_check.py` | Read-only checks: which version the database is at, and whether its schema matches the models. |
 | `backend/scripts/migrate.py` | What Docker runs: `alembic upgrade head`, but it refuses to touch a database that has tables and no version. |
 | `backend/scripts/check_schema_drift.py` | The read-only check that must pass before an existing database is stamped. |
 
-- **The app never creates or changes tables.** At startup it only verifies the database is at the current migration, and **refuses to start** (with the exact next step) if it is not. Only after that check passes does it add the default demo users.
+- **The app never creates or changes tables.** At startup it only verifies the database is at the current migration, and **refuses to start** (with the exact next step) if it is not. It never inserts any data.
 - **Which database an Alembic command acts on:** `ALEMBIC_DATABASE_URL` if you set it, otherwise the same settings the app uses (`backend/.env`). The target host and database name are **printed on every command**. Read that line before continuing.
 - Run every `alembic` command from the project root (the folder containing `alembic.ini`).
 - Migration `0001` cannot be downgraded: the generated downgrade would drop every table, so it is blocked on purpose. Restoring the backup is the way back from the baseline.
@@ -312,7 +342,7 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 # backend\.env (or $env:ALEMBIC_DATABASE_URL) must point at the NEW, EMPTY database
 alembic upgrade head      # creates every table; prints "Running upgrade  -> 0001, baseline"
 alembic current           # expect: 0001 (head)
-python run.py             # starts; adds the demo users on first start
+python run.py             # starts (inserts no data; create the first admin yourself)
 ```
 
 Docker does this for you: the container runs `backend/scripts/migrate.py` before the app, and if that fails the container exits and the app never starts.

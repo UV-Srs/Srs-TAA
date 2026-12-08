@@ -3,14 +3,17 @@ import type { Workspace } from '../data';
 import { isToday, shortName, waitTxt } from '../logic/format';
 import { doneN, itemById, lotTs, paramsOf, stats, supLots } from '../logic/rules';
 import type { SvPre } from '../hooks/useSupervisorController';
+import { ScanScreen } from './ScanScreen';
 
 interface DashboardScreenProps {
   ws: Workspace;
   onGo: (v: 'pending' | Exclude<SvPre, ''>) => void;
+  /** Look up and open the scanned lot; resolves with the error to show, or '' when it opened. */
+  onScan: (code: string) => Promise<{ error: string }>;
 }
 
-/** Prototype svDashboard() */
-export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo }) => {
+/** Prototype svDashboard(): greeting, scan bar, attention cards, operators now, your work / failed checks. */
+export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo, onScan }) => {
   const me = shortName(ws.me.name);
   const lots = ws.lots;
   const pend = supLots(lots);
@@ -49,6 +52,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo }) =>
         <h2>Good {greeting}, {me.split(' ')[0]}</h2>
         <span className="sub">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
       </div>
+
+      {/* Scanning lives here only (the left nav has no Scan item), as in the reference */}
+      <ScanScreen onScan={onScan} />
 
       <div className="sv-label">Needs your attention</div>
       <div className="sv-att four">

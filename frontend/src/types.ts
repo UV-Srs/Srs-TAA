@@ -56,6 +56,12 @@ export interface SheetTemplate {
   part_category?: string;
   /** Items the supervisor spot checks per lot (admin-editable). */
   spot_check_count?: number;
+  /** Rules: standard parts per lot (pre-filled when a batch is created). */
+  lot_size?: number;
+  /** Rules: sample parts measured for every supervisor dimension (null: each dimension's own count). */
+  samples_per_lot?: number | null;
+  /** Rules: free-text frequency. */
+  frequency?: string | null;
   qr_code_value?: string;
   barcode_value?: string;
   created_by?: number;
@@ -191,6 +197,7 @@ export interface AuditLogFilters {
   q?: string;
   role?: string;
   action_type?: string;
+  user_id?: string;
   date_from?: string;
   date_to?: string;
 }

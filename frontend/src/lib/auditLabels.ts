@@ -43,6 +43,20 @@ export function describeAction(code: string): { label: string; tone: Tone } {
   return { label: title(code), tone: 'neutral' };
 }
 
+/** The kind of action (reference audit page: Sign-in, Inspection, Review, Users, Templates, Batches, Downloads). */
+export function categoryOf(code: string): string {
+  if (['USER_LOGIN', 'USER_LOGOUT', 'LOGIN_FAILED'].includes(code)) return 'Sign-in';
+  if (code.startsWith('USER_')) return 'Users';
+  if (code.startsWith('SHEET_TEMPLATE_')) return 'Templates';
+  if (code.startsWith('BATCH_')) return 'Batches';
+  if (code.startsWith('OPERATOR_') || code === 'ATTACHMENT_UPLOADED') return 'Inspection';
+  if (code.startsWith('SUPERVISOR_') || code.startsWith('HOLD_')) return 'Review';
+  if (code.endsWith('_EXPORTED')) return 'Downloads';
+  return 'Other';
+}
+
+export const CATEGORY_ORDER = ['Sign-in', 'Inspection', 'Review', 'Users', 'Templates', 'Batches', 'Downloads', 'Other'];
+
 /** Notification kinds, for labels and filter chips. */
 export const NOTIFICATION_KINDS: { id: string; label: string }[] = [
   { id: 'batch', label: 'Lots' },

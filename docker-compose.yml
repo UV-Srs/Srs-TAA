@@ -30,6 +30,11 @@ services:
       DB_NAME: ${DB_NAME:-taa_inspection}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
+      # API protection (see "Production security" in README.md)
+      APP_ENV: ${APP_ENV:-production}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RATE_LIMIT_MODE: ${RATE_LIMIT_MODE:-log}
     ports:
       # host port : container port. Default 8020; override with APP_PORT in .env.
       - "${APP_PORT:-8020}:8000"

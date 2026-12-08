@@ -1,0 +1,27 @@
+/* Admin Team page: layout bits the reference marks up inline (style="...") or doesn't need. */
+.adm-root .team-page .sv-hello .rowbtns{margin:0}
+.adm-root .team-page .listmsg,.adm-root .team-page .errmsg{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.adm-root .team-page .listmsg span,.adm-root .team-page .errmsg span{flex:1}
+.adm-root .team-page .listmsg.info{background:var(--surface2);color:var(--ink)}
+.adm-root .team-page .msgx{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:inherit;flex:none}
+.adm-root .team-page .msgx:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+/* reference: <div class="sv-card uform" style="margin-bottom:14px"> and .rowbtns style="margin:12px 0 0" */
+.adm-root .team-page .uform{margin-bottom:14px}
+.adm-root .team-page .ugrid{row-gap:12px}
+.adm-root .team-page .uform .err{margin:12px 0 0}
+.adm-root .team-page .uform .rowbtns{margin:12px 0 0}
+.adm-root .team-page .sv-table{margin-top:0}
+.adm-root .team-page .sv-table td.sub{padding:22px 14px}
+.adm-root .team-page .acts>.sub{margin-right:4px}
+/* reference: <p class="sub" style="margin-top:8px"> */
+.adm-root .team-page .foot{margin:8px 0 0}
+/* Edit (pen) and Delete (bin) icon buttons in each row */
+.adm-root .team-page .acts .ibtn{margin-left:4px;vertical-align:middle}
+.adm-root .team-page .acts .ibtn.del:hover{background:var(--ng-bg);color:var(--ng)}
+.adm-root .team-page .acts .ibtn:disabled{opacity:.35;cursor:not-allowed}
+.adm-root .team-page .acts .ibtn:disabled:hover{background:none;color:var(--muted)}
+/* Same alignment in every column: numbers line up on the left like the text columns
+   (headers too). Only the edit / delete icons stay at the right edge of the row. */
+.adm-root .team-page .sv-table th,.adm-root .team-page .sv-table td,
+.adm-root .team-page .sv-table th.n,.adm-root .team-page .sv-table td.n{text-align:left}
+.adm-root .team-page .sv-table td.acts{text-align:right}

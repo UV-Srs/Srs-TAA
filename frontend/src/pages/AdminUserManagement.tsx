@@ -1,13 +1,25 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import '../admin/team.css';
 import { User, UserRole } from '../types';
-import { fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
-import {
-  UserPlus, UserX, UserCheck, Trash2, ShieldAlert, CheckCircle2,
-  Download, Plus, Edit2, AlertCircle, X
-} from 'lucide-react';
+import { apiRequest, fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
+import { CheckCircle2, AlertCircle, X, Pencil, Trash2 } from 'lucide-react';
+import type { Lot, Workspace } from '../supervisor/data/types';
+import { doneN, stats } from '../supervisor/logic/rules';
+
+/**
+ * Admin Team page, as the reference design's admTeam(): Operators and Supervisors tables with
+ * all-time numbers from the live lot data (/api/supervisor/workspace, read-only), the add / edit
+ * form, inline delete confirmation, and the team Excel (CSV) download.
+ */
+
+const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
+
+interface OpNums { lots: number; items: number; bad: number; rate: number; cur: Lot | undefined }
+interface SupNums { lots: number; ap: number; oh: number; rj: number; oos: number; cur: Lot | undefined }
 
 export const AdminUserManagement: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
+  const [ws, setWs] = useState<Workspace | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   // Add / Edit Form State
@@ -32,8 +44,12 @@ export const AdminUserManagement: React.FC = () => {
   const loadUsers = async () => {
     try {
       setIsLoading(true);
-      const res = await fetchUsers();
+      const [res, wsp] = await Promise.all([
+        fetchUsers(),
+        apiRequest<Workspace>('/api/supervisor/workspace').catch(() => null),
+      ]);
       setUsers(res);
+      setWs(wsp);
     } catch (err: any) {
       console.error('Failed to load users:', err);
     } finally {
@@ -139,463 +155,295 @@ export const AdminUserManagement: React.FC = () => {
   const supervisors = useMemo(() => users.filter((u) => u.role === 'supervisor'), [users]);
   const admins = useMemo(() => users.filter((u) => u.role === 'admin'), [users]);
 
-  // Export CSV (Section 6.6)
+  /* All-time numbers per person (reference teamNums(true)), keyed by user id. */
+  const nums = useMemo(() => {
+    const lots = ws?.lots ?? [];
+    const insp = lots.filter((l) => l.op);
+    const rev = lots.filter((l) => l.sup && (l.status === 'completed' || l.status === 'onhold'));
+    const ng = (l: Lot) => l.parts.filter(isBadPart).length;
+    const dec = (ls: Lot[], v: string) => ls.reduce((a, l) => a + l.parts.filter((p) => isBadPart(p) && p.disp === v).length, 0);
+    const op: Record<number, OpNums> = {};
+    const sup: Record<number, SupNums> = {};
+    users.forEach((u) => {
+      if (u.role === 'operator') {
+        const ls = insp.filter((l) => l.op?.by?.id === u.user_id);
+        const items = ls.reduce((a, l) => a + l.qty, 0);
+        const bad = ls.reduce((a, l) => a + ng(l), 0);
+        op[u.user_id] = {
+          lots: ls.length, items, bad, rate: items ? (bad / items) * 100 : 0,
+          cur: lots.find((l) => l.status === 'operator' && l.opBy?.id === u.user_id),
+        };
+      } else if (u.role === 'supervisor') {
+        const ls = rev.filter((l) => l.sup?.by?.id === u.user_id);
+        sup[u.user_id] = {
+          lots: ls.length, ap: dec(ls, 'Approved'), oh: dec(ls, 'On hold'), rj: dec(ls, 'Rejected'),
+          oos: ws ? ls.reduce((a, l) => a + stats(ws, l).bad.length, 0) : 0,
+          cur: lots.find((l) => l.lockBy?.id === u.user_id && (l.status === 'supervisor' || l.status === 'onhold')),
+        };
+      }
+    });
+    return { op, sup };
+  }, [ws, users]);
+
+  // Download Excel (CSV), reference admTeamCsv
   const handleDownloadExcel = () => {
-    const headers = [
-      'Role', 'Name', 'Username', 'Lots', 'Items checked',
-      'Bad items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec'
-    ];
-
-    const rows: string[][] = [];
-
-    // Operators
-    operators.forEach((op) => {
-      rows.push([
-        'Operator',
-        `"${op.full_name}"`,
-        op.username,
-        '4',
-        '1125',
-        '8',
-        '0.71%',
-        '', '', '', '' // Supervisor columns blank
-      ]);
+    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Parts checked', 'Bad parts', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
+    operators.forEach((u) => {
+      const r = nums.op[u.user_id];
+      rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
     });
-
-    // Supervisors
-    supervisors.forEach((sup) => {
-      rows.push([
-        'Supervisor',
-        `"${sup.full_name}"`,
-        sup.username,
-        '2',
-        '', '', '', // Operator columns blank
-        '2',
-        '0',
-        '0',
-        '0'
-      ]);
+    supervisors.forEach((u) => {
+      const r = nums.sup[u.user_id];
+      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.ap ?? 0, r?.oh ?? 0, r?.rj ?? 0, r?.oos ?? 0]);
     });
-
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csvContent = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `lotsure-team-all-time.csv`;
+    link.download = 'lotsure-team.csv';
     link.click();
     URL.revokeObjectURL(url);
   };
 
+  // Status + actions cells, with the inline delete confirmation (reference admTeam acts()).
+  const renderActs = (u: User, opts?: { lastAdmin?: boolean }) => {
+    if (deletingUserId === u.user_id) {
+      return (
+        <td className="acts" colSpan={2}>
+          <span className="sub">Delete {u.full_name}?</span>{' '}
+          <button type="button" className="btn" onClick={() => setDeletingUserId(null)}>Cancel</button>
+          <button type="button" className="btn danger" onClick={() => handleConfirmDelete(u)}>Delete</button>
+        </td>
+      );
+    }
+    return (
+      <>
+        <td>
+          <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
+        </td>
+        <td className="acts">
+          <button type="button" className="ibtn" onClick={() => handleOpenEdit(u)} title="Edit" aria-label={`Edit ${u.full_name}`}>
+            <Pencil className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            className="ibtn del"
+            onClick={() => setDeletingUserId(u.user_id)}
+            disabled={opts?.lastAdmin}
+            title={opts?.lastAdmin ? 'At least one admin must remain' : 'Delete'}
+            aria-label={`Delete ${u.full_name}`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </td>
+      </>
+    );
+  };
+
+  const personCell = (u: User) => (
+    <td>
+      <div className="person">
+        <span className="av">{u.full_name.charAt(0).toUpperCase()}</span>
+        <span>
+          <b>{u.full_name}</b>
+          <small>{u.employee_id || u.username}</small>
+        </span>
+      </div>
+    </td>
+  );
+
   if (isLoading) {
     return (
-      <div className="py-24 text-center">
-        <div className="w-7 h-7 border-2 border-[var(--line2)] border-t-[var(--primary)] rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-sm text-[var(--muted)]">Loading team members...</p>
+      <div className="sv-page team-page">
+        <div className="adm-loading">
+          <div className="adm-spin" />
+          Loading team members...
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* ── Header: Title + Period Chips + Export + Add ───────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-2 border-b border-[var(--line)]">
-        <div>
-          <h2>Team</h2>
-          <p className="sub mt-0.5">Manage operator and supervisor permissions, view activity, and team metrics</p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-
-          <button
-            type="button"
-            onClick={handleDownloadExcel}
-            className="btn sm"
-            title="Download team spreadsheet"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download Excel</span>
-          </button>
-
+    <div className="sv-page team-page">
+      {/* Title + Download Excel + Add user (reference .sv-hello) */}
+      <div className="sv-hello">
+        <h2>Team</h2>
+        <div className="rowbtns">
+          <button type="button" className="btn" onClick={handleDownloadExcel}>Download Excel</button>
           {!isFormOpen && (
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="btn primary sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add user</span>
-            </button>
+            <button type="button" className="btn primary" onClick={handleOpenAdd}>Add user</button>
           )}
         </div>
       </div>
 
-      {/* ── Status Message Banner ─────────────────────────────────────────── */}
-      {statusMsg && (
-        <div className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 border ${
-          statusMsg.type === 'success'
-            ? 'border-[var(--ok)] bg-[var(--ok-bg)] text-[var(--ok)]'
-            : statusMsg.type === 'error'
-            ? 'border-[var(--ng)] bg-[var(--ng-bg)] text-[var(--ng)]'
-            : 'border-[var(--line2)] bg-[var(--surface2)] text-[var(--ink)]'
-        }`}>
-          <div className="flex items-center gap-2">
-            {statusMsg.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-            {statusMsg.type === 'error' && <AlertCircle className="w-4 h-4 shrink-0" />}
-            <span className="font-medium">{statusMsg.text}</span>
+      {/* Add / edit form (reference .sv-card.uform with .ugrid) */}
+      {isFormOpen && (
+        <form className="sv-card uform" onSubmit={handleSaveUser}>
+          <div className="ugrid">
+            <label>
+              Full name
+              <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Kiran Rao" />
+            </label>
+            <label>
+              Employee ID
+              <input type="text" value={employeeId} onChange={(e) => setEmployeeId(e.target.value.toUpperCase())} placeholder="e.g. EMP-1042" />
+            </label>
+            <label>
+              Role
+              <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+                <option value="operator">Operator</option>
+                <option value="supervisor">Supervisor</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label>
+              Status
+              <select value={isActive ? 'active' : 'inactive'} onChange={(e) => setIsActive(e.target.value === 'active')}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+            <label>
+              Username
+              <input type="text" required value={empId} onChange={(e) => setEmpId(e.target.value)} placeholder="e.g. kiran.rao" />
+            </label>
+            <label>
+              {editingUserId ? 'New password' : 'Password'}
+              <input
+                type="text"
+                required={!editingUserId}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={editingUserId ? 'Leave blank to keep current' : 'Set a password'}
+              />
+            </label>
           </div>
-          <button onClick={() => setStatusMsg(null)} className="p-1 hover:opacity-75">
-            <X className="w-3.5 h-3.5" />
+
+          {formError && <p className="err">{formError}</p>}
+
+          <div className="rowbtns">
+            <button type="button" className="btn" onClick={() => setIsFormOpen(false)}>Cancel</button>
+            <button type="submit" className="btn primary" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Add user'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Status message (reference .listmsg) */}
+      {statusMsg && (
+        <div className={statusMsg.type === 'error' ? 'errmsg' : `listmsg ${statusMsg.type === 'info' ? 'info' : ''}`} role="status">
+          {statusMsg.type === 'success' && <CheckCircle2 className="w-4 h-4" />}
+          {statusMsg.type === 'error' && <AlertCircle className="w-4 h-4" />}
+          <span>{statusMsg.text}</span>
+          <button type="button" className="msgx" onClick={() => setStatusMsg(null)} aria-label="Dismiss">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* ── 6.1 Add / Edit User Form (Inline Card) ─────────────────────────── */}
-      {isFormOpen && (
-        <div className="sv-card border-[var(--primary)] shadow-md">
-          <div className="text-[16px] font-semibold text-[var(--ink)] mb-3 pb-2 border-b border-[var(--line)]">
-            {editingUserId ? 'Edit user' : 'Add a user'}
-          </div>
-
-          <form onSubmit={handleSaveUser} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">Full name</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Kiran Rao"
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">Username</label>
-                <input
-                  type="text"
-                  required
-                  value={empId}
-                  onChange={(e) => setEmpId(e.target.value)}
-                  placeholder="e.g. john.doe"
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] mono focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">Employee ID</label>
-                <input
-                  type="text"
-                  value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value.toUpperCase())}
-                  placeholder="e.g. EMP-1042"
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] mono focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">
-                  {editingUserId ? 'New password' : 'Password'}
-                </label>
-                <input
-                  type="text"
-                  required={!editingUserId}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={editingUserId ? 'Leave blank to keep current' : 'Set a password'}
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">Role</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                >
-                  <option value="operator">Operator</option>
-                  <option value="supervisor">Supervisor</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-[var(--ink)] block">Status</label>
-                <select
-                  value={isActive ? 'active' : 'inactive'}
-                  onChange={(e) => setIsActive(e.target.value === 'active')}
-                  className="w-full border border-[var(--line2)] rounded-xl p-2.5 bg-[var(--surface)] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] text-xs"
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-              </div>
-            </div>
-
-            {formError && (
-              <div className="text-[var(--ng)] text-xs font-semibold">
-                {formError}
-              </div>
+      {/* Operators */}
+      <div className="sv-label">Operators</div>
+      <div className="sv-card flush">
+        <table className="vt sv-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th className="n">Lots</th>
+              <th className="n">Parts</th>
+              <th className="n">Bad</th>
+              <th className="n">Bad rate</th>
+              <th>Now</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {operators.length === 0 ? (
+              <tr><td colSpan={8} className="sub">No operators yet.</td></tr>
+            ) : (
+              operators.map((u) => {
+                const r = nums.op[u.user_id];
+                return (
+                  <tr key={u.user_id}>
+                    {personCell(u)}
+                    <td className="n">{r?.lots ?? 0}</td>
+                    <td className="n">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
+                    <td className="n">{r?.bad ?? 0}</td>
+                    <td className="n">{(r?.rate ?? 0).toFixed(2)}%</td>
+                    <td>{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
+                    {renderActs(u)}
+                  </tr>
+                );
+              })
             )}
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[var(--line)]">
-              <button
-                type="button"
-                onClick={() => setIsFormOpen(false)}
-                className="btn sm"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="btn primary sm"
-              >
-                {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Add user'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ── 6.2 Operators Table (Flush Card) ───────────────────────────────── */}
-      <div>
-        <div className="sv-label">OPERATORS</div>
-        <div className="sv-card flush">
-          <div className="overflow-x-auto">
-            <table className="vt">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th className="n">Lots</th>
-                  <th className="n">Items</th>
-                  <th className="n">Bad</th>
-                  <th className="n">Bad rate</th>
-                  <th>Now</th>
-                  <th>Status</th>
-                  <th className="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {operators.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="p-6 text-center text-[var(--muted)]">
-                      No operators yet.
-                    </td>
-                  </tr>
-                ) : (
-                  operators.map((u) => {
-                    const isDeleting = deletingUserId === u.user_id;
-
-                    return (
-                      <tr key={u.user_id}>
-                        {/* Person cell */}
-                        <td>
-                          <div className="person-cell">
-                            <div className="person-avatar">
-                              {u.full_name.charAt(0)}
-                            </div>
-                            <div>
-                              <div className="font-semibold text-[var(--ink)]">{u.full_name}</div>
-                              <div className="text-[12px] text-[var(--muted)] mono">
-                                {u.username}{u.employee_id ? ` · ${u.employee_id}` : ''}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="n font-medium">4</td>
-                        <td className="n font-medium">1,125</td>
-                        <td className="n font-medium text-[var(--ng)]">8</td>
-                        <td className="n font-medium">0.71%</td>
-                        <td>
-                          <span className="pill info sm">Inspecting 118/300</span>
-                        </td>
-
-                        {/* Inline Delete Flow */}
-                        {isDeleting ? (
-                          <td colSpan={2} className="text-right bg-[var(--ng-bg)]">
-                            <div className="flex items-center justify-end gap-2">
-                              <span className="text-xs font-semibold text-[var(--ng)]">
-                                Delete {u.full_name}?
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setDeletingUserId(null)}
-                                className="btn sm"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmDelete(u)}
-                                className="btn danger sm"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        ) : (
-                          <>
-                            <td>
-                              {u.is_active ? (
-                                <span className="pill ok sm">Active</span>
-                              ) : (
-                                <span className="pill neutral sm">Inactive</span>
-                              )}
-                            </td>
-                            <td className="text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(u)}
-                                  className="btn sm"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingUserId(u.user_id)}
-                                  className="btn sm text-[var(--ng)] hover:border-[var(--ng)]"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+          </tbody>
+        </table>
       </div>
 
-      {/* ── 6.3 Supervisors Table (Flush Card) ─────────────────────────────── */}
-      <div>
-        <div className="sv-label">SUPERVISORS</div>
-        <div className="sv-card flush">
-          <div className="overflow-x-auto">
-            <table className="vt">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th className="n">Lots</th>
-                  <th className="n">Approved</th>
-                  <th className="n">On hold</th>
-                  <th className="n">Rejected</th>
-                  <th className="n">Out of spec</th>
-                  <th>Now</th>
-                  <th>Status</th>
-                  <th className="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {supervisors.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="p-6 text-center text-[var(--muted)]">
-                      No supervisors yet.
-                    </td>
+      {/* Supervisors */}
+      <div className="sv-label">Supervisors</div>
+      <div className="sv-card flush">
+        <table className="vt sv-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th className="n">Lots</th>
+              <th className="n">Approved</th>
+              <th className="n">Rejected</th>
+              <th className="n">Out of spec</th>
+              <th>Now</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {supervisors.length === 0 ? (
+              <tr><td colSpan={8} className="sub">No supervisors yet.</td></tr>
+            ) : (
+              supervisors.map((u) => {
+                const r = nums.sup[u.user_id];
+                return (
+                  <tr key={u.user_id}>
+                    {personCell(u)}
+                    <td className="n">{r?.lots ?? 0}</td>
+                    <td className="n">{r?.ap ?? 0}</td>
+                    <td className="n">{r?.rj ?? 0}</td>
+                    <td className="n">{r?.oos ?? 0}</td>
+                    <td>{r?.cur ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
+                    {renderActs(u)}
                   </tr>
-                ) : (
-                  supervisors.map((u) => {
-                    const isDeleting = deletingUserId === u.user_id;
-
-                    return (
-                      <tr key={u.user_id}>
-                        {/* Person cell */}
-                        <td>
-                          <div className="person-cell">
-                            <div className="person-avatar">
-                              {u.full_name.charAt(0)}
-                            </div>
-                            <div>
-                              <div className="font-semibold text-[var(--ink)]">{u.full_name}</div>
-                              <div className="text-[12px] text-[var(--muted)] mono">
-                                {u.username}{u.employee_id ? ` · ${u.employee_id}` : ''}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="n font-medium">2</td>
-                        <td className="n font-medium text-[var(--ok)]">2</td>
-                        <td className="n font-medium text-[var(--warn)]">0</td>
-                        <td className="n font-medium text-[var(--ng)]">0</td>
-                        <td className="n font-medium">0</td>
-                        <td>
-                          <span className="text-[13px] text-[var(--muted)]">Idle</span>
-                        </td>
-
-                        {/* Inline Delete Flow */}
-                        {isDeleting ? (
-                          <td colSpan={2} className="text-right bg-[var(--ng-bg)]">
-                            <div className="flex items-center justify-end gap-2">
-                              <span className="text-xs font-semibold text-[var(--ng)]">
-                                Delete {u.full_name}?
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setDeletingUserId(null)}
-                                className="btn sm"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmDelete(u)}
-                                className="btn danger sm"
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        ) : (
-                          <>
-                            <td>
-                              {u.is_active ? (
-                                <span className="pill ok sm">Active</span>
-                              ) : (
-                                <span className="pill neutral sm">Inactive</span>
-                              )}
-                            </td>
-                            <td className="text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(u)}
-                                  className="btn sm"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingUserId(u.user_id)}
-                                  className="btn sm text-[var(--ng)] hover:border-[var(--ng)]"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
 
-      {/* ── 6.5 Footer Note ───────────────────────────────────────────────── */}
-      <p className="text-[13px] text-[var(--muted)] text-center pt-2">
-        Numbers follow the period selected above. Only active users can sign in.
-      </p>
+      {/* Admins: not in the reference (it has one fixed admin), kept so admin accounts can still be managed */}
+      <div className="sv-label">Admins</div>
+      <div className="sv-card flush">
+        <table className="vt sv-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {admins.map((u) => (
+              <tr key={u.user_id}>
+                {personCell(u)}
+                {renderActs(u, { lastAdmin: admins.length <= 1 })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="sub foot">All-time numbers. Only active users can sign in.</p>
     </div>
   );
 };

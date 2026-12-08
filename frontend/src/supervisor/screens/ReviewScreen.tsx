@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
   ITEM_FILTERS, SV_TAG, checkNeedsRemark, checkRemarkOf, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkCheckIds, sampleChecks,
-  sampleParams, spotDimValue, spotMissing, spotUsesSample, st, supRejected, svProgress, svStatusItem,
+  sampleParams, spotDimValue, spotMissing, spotUsesSample, spotsNeeded, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
@@ -77,6 +77,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
       <div className="counts">
         <span className={`pill ${pr.dec === pr.bad ? 'ok' : 'ng'}`}>{pr.dec}/{pr.bad} decided</span>
         {NS > 0 && <span className={`pill ${pr.samp >= NS ? 'ok' : 'neutral'}`}>{Math.min(pr.samp, NS)}/{NS} measured</span>}
+        {NSP > 0 && <span className={`pill ${pr.spot >= NSP ? 'ok' : 'neutral'}`}>{Math.min(pr.spot, NSP)}/{NSP} spot checks</span>}
       </div>
       <div className="jump">
         <input
@@ -130,7 +131,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
           </button>
           <span className="sub spotnote">
-            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> optional. If you mark none, 3 are picked for you at Save</>}
+            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> required: at least {spotsNeeded(L)} spot check{spotsNeeded(L) === 1 ? '' : 's'}, each with every measurement</>}
           </span>
         </div>
       )}
@@ -236,7 +237,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     <>
       <div className="fsec">
         Spot check readings of the operator's dimensions, item {i + 1}
-        <span className="fsec-sub">optional</span>
+        <span className="fsec-sub">required on every spot check</span>
       </div>
       <div className="dtiles six">
         {spotParams.map((d) => {

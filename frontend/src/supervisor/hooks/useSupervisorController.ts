@@ -7,8 +7,8 @@ import {
   itemDecision, needsRemark, prunedRemarks, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
-/** Prototype svView, plus 'scan' (the supervisor Scan screen). */
-export type SvView = 'dash' | 'scan' | 'lots' | 'review' | 'preview' | 'saved';
+/** Prototype svView. Scanning lives on the dashboard (as in the reference), not on its own screen. */
+export type SvView = 'dash' | 'lots' | 'review' | 'preview' | 'saved';
 /** Prototype svPre (dashboard card prefilter for the Lots list). */
 export type SvPre = '' | 'returned' | 'onhold' | 'oos';
 
@@ -36,7 +36,7 @@ const TOAST_MS = 3200;
 export function useSupervisorController() {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [svView, setSvView] = useState<SvView>('scan');
+  const [svView, setSvView] = useState<SvView>('dash');
   const [svPre, setSvPre] = useState<SvPre>('');
   const [svOp, setSvOp] = useState('');
   const [supQ, setSupQ] = useState('');
@@ -136,7 +136,7 @@ export function useSupervisorController() {
   // ---------------- navigation ----------------
 
   /** ACT.svnav (Dashboard / Scan / Lots) */
-  const svnav = (v: 'dash' | 'scan' | 'lots') => { flushAll(); setKp(false); setSvView(v); setSupMsg(''); setErrMsg(''); };
+  const svnav = (v: 'dash' | 'lots') => { flushAll(); setKp(false); setSvView(v); setSupMsg(''); setErrMsg(''); };
   /** ACT.svlots (back link in the lot bar) */
   const svlots = () => { flushAll(); setKp(false); setSvView('lots'); };
   /** ACT.svgo (dashboard attention cards) */
@@ -202,6 +202,7 @@ export function useSupervisorController() {
     if (!code) return { error: 'Scan a barcode or type its number.' };
     const fresh = (await reload()) ?? wsRef.current;
     const lot = fresh?.lots.find((l) => l.code.toUpperCase() === code);
+    if (!lot && (await supervisorService.batchNotCreated(raw.trim()))) return { error: 'Batch not created.' };
     if (!lot) return { error: `No lot has barcode “${code}”. Check the label or ask the admin to register it.` };
     if (!SUPERVISOR_STATUSES.includes(lot.status)) {
       return { error: `${lot.name} (${lot.code}) is ${lot.status === 'operator' ? 'still being inspected by the operator' : STATUS_TXT[lot.status].toLowerCase()}.` };

@@ -41,9 +41,12 @@ PROTO_STATUS = {
 }
 REVIEWABLE = {"OPERATOR_APPROVED", "OPERATOR_REJECTED", "SUPERVISOR_IN_PROGRESS", "ON_HOLD"}
 COMPLETED = {"APPROVED", "REJECTED"}
-# Fallback when a sheet has no value: the supervisor spot checks this many items the operator marked
-# good. Each sheet sets its own number (SheetTemplate.spot_check_count, edited by the admin).
-DEFAULT_SPOT_CHECKS = 5
+# A lot cannot be saved until the supervisor has spot-checked the sheet's number of good items
+# (SheetTemplate.spot_check_count, set by the admin in the template's Rules; fewer when the lot has fewer
+# good items), each with every dimension measured. Fallback when a sheet has no value:
+DEFAULT_SPOT_CHECKS = 3
+# Kept for imports and old callers: the default number of required spot checks.
+SPOT_CHECKS_REQUIRED = DEFAULT_SPOT_CHECKS
 
 
 def spot_limit(template: Optional["SheetTemplate"]) -> int:

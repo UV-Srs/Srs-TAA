@@ -1,0 +1,98 @@
+/* Admin-only additions to admin.css (the generated copy of the reference design's CSS).
+ * Everything here is limited to .adm-root and uses the reference's tokens. */
+
+/* ---- 1. Undo app-wide index.css rules that share a class name with the reference ----
+ * index.css styles .btn, .vt, .pill and .att for the whole app with a few extra properties the
+ * reference doesn't have. Inside the admin portal the reference look wins. */
+.adm-root .btn:hover{background-color:var(--surface)}
+.adm-root .btn.primary:hover{background-color:var(--primary)}
+.adm-root .btn.danger:hover{background-color:var(--ng)}
+.adm-root .btn:disabled:hover{border-color:var(--line2)}
+.adm-root .btn.primary:disabled:hover{border-color:var(--primary)}
+.adm-root .vt th{background-color:transparent}
+.adm-root .pill{line-height:1.45}
+.adm-root .att:hover{transform:none}
+
+/* ---- 2. App shell: sticky header, left nav, scrolling page (reference .top / .svshell / .svbody) ---- */
+.adm-root.adm-app{min-height:100dvh}
+.adm-root .top{padding:12px 24px;gap:16px;flex-wrap:nowrap}
+.adm-root .brand img{width:34px;height:34px;border-radius:10px;object-fit:contain;flex:none}
+.adm-root .brand b,.adm-root .brand small{white-space:nowrap}
+.adm-root .meta{flex:none}
+.adm-root .meta .taps{white-space:nowrap}
+.adm-root .meta .taps.warn{background:var(--warn-bg);color:var(--warn)}
+.adm-root .meta .taps.warn b{color:var(--warn)}
+.adm-root .syncchip{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--warn);background:var(--warn-bg);border-radius:999px;padding:6px 12px;white-space:nowrap}
+/* Signed-in user button and menu (the reference header has a role switcher instead) */
+.adm-root .who{position:relative}
+.adm-root .whobtn{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 10px 0 6px;border-radius:12px;text-align:left}
+.adm-root .whobtn:hover,.adm-root .whobtn.on{background:var(--surface2)}
+.adm-root .whobtn .av{margin:0;width:34px;height:34px;border-radius:10px;background:var(--primary);color:var(--on-primary);font-size:13px}
+.adm-root .whobtn b{display:block;font-size:14px;font-weight:600;line-height:1.2;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-root .whobtn small{display:block;font-size:12px;color:var(--muted);line-height:1.2}
+.adm-root .whomenu{position:absolute;right:0;top:54px;width:260px;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);z-index:20;padding:6px}
+.adm-root .whomenu .whohead{display:flex;gap:10px;align-items:center;padding:10px}
+.adm-root .whomenu .whohead .av{margin:0}
+.adm-root .whomenu .whohead b{display:block;font-size:14px}
+.adm-root .whomenu .whohead small{display:block;font-size:12px;color:var(--muted)}
+.adm-root .whomenu .signout{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 10px;border-radius:12px;font-size:14px;font-weight:600;color:var(--ng)}
+.adm-root .whomenu .signout:hover{background:var(--ng-bg)}
+/* Notification panel extras: "View all" link row */
+.adm-root .npanel .nall{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:12px;font-size:13px;font-weight:600;color:var(--primary)}
+.adm-root .npanel .nall:hover{background:var(--surface2)}
+@media (max-width:700px){
+  .adm-root .top{padding:10px 14px;gap:10px}
+  .adm-root .brand small,.adm-root .whobtn span.whotxt,.adm-root .meta .taps{display:none}
+  .adm-root .npanel{position:fixed;left:12px;right:12px;top:64px;width:auto}
+}
+/* The page area: the left nav and the page scroll separately below the sticky header. */
+.adm-root .svbody>.adm-foot{margin-top:auto}
+.adm-root .svbody{display:flex;flex-direction:column}
+.adm-root .svbody>*{flex-shrink:0;width:100%}
+.adm-root .svbody>.tp-wrap{flex:1 1 auto;min-height:0}
+.adm-root .adm-foot{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 16px;color:var(--muted);font-size:12px}
+.adm-root .adm-foot img{width:18px;height:18px;object-fit:contain}
+.adm-root .adm-foot b{color:var(--ink);font-weight:600}
+/* Phones: nav becomes a bottom-less icon rail (reference collapses it at 1100px) */
+@media (max-width:640px){
+  .adm-root .svshell{grid-template-columns:60px minmax(0,1fr)}
+  .adm-root .svnav2{padding:10px 6px}
+}
+
+/* ---- 3. Shared bits the reference uses without its own CSS ---- */
+/* Success / info message above a list (the reference's .listmsg) */
+.adm-root .listmsg{background:var(--ok-bg);color:var(--ok);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600}
+.adm-root .listmsg.bad{background:var(--ng-bg);color:var(--ng)}
+/* Error banner (same shape as .listmsg) */
+.adm-root .errmsg{display:flex;align-items:center;gap:10px;background:var(--ng-bg);color:var(--ng);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;margin:0 0 12px}
+/* Loading state */
+.adm-root .adm-loading{padding:96px 24px;text-align:center;color:var(--muted);font-size:14px}
+.adm-root .adm-spin{width:28px;height:28px;border:2px solid var(--line2);border-top-color:var(--primary);border-radius:50%;margin:0 auto 12px;animation:adm-spin .8s linear infinite}
+@keyframes adm-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.adm-root .adm-spin{animation-duration:2.4s}}
+/* Inputs inside a .modal or a .ugrid that are not covered by the reference rules */
+.adm-root .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.adm-root .fld>span{font-size:12px;font-weight:600;color:var(--muted)}
+.adm-root .fld input,.adm-root .fld select,.adm-root .fld textarea{min-height:46px;border:1px solid var(--line2);border-radius:12px;padding:0 12px;font:inherit;font-size:14px;color:var(--ink);background-color:var(--surface)}
+.adm-root .fld textarea{padding:10px 12px;margin:0;min-height:80px}
+.adm-root .fld input:focus-visible,.adm-root .fld select:focus-visible,.adm-root .fld textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.adm-root .fld input:disabled,.adm-root .fld select:disabled{background-color:var(--surface2);color:var(--muted)}
+/* Small icon-only button in a table row (open / print / download) */
+.adm-root .ibtn{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:10px;color:var(--muted)}
+.adm-root .ibtn:hover{background:var(--surface2);color:var(--ink)}
+.adm-root a.btn{text-decoration:none;color:var(--ink)}
+.adm-root a.btn.primary{color:var(--on-primary)}
+
+/* ---- 4. Poppins everywhere in the admin portal ----
+ * Some shared components use Tailwind's font-mono (JetBrains Mono) for codes and numbers; the
+ * reference uses Poppins for everything (its .mono is Poppins with tabular figures). */
+.adm-root .font-mono,.adm-root .font-sans,.adm-root code,.adm-root kbd,.adm-root samp,.adm-root pre,
+.adm-root :where(input,select,textarea,button){font-family:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif}
+.adm-root .font-mono{font-variant-numeric:tabular-nums}
+
+/* ---- 5. Date box shown as dd/mm/yyyy (admin/DateField.tsx): dashboard period, audit date range ---- */
+.adm-root .dfield{position:relative;display:inline-flex}
+.adm-root .dfield-btn{display:inline-flex;align-items:center;gap:10px;min-height:46px;border:1px solid var(--line2);border-radius:12px;padding:0 12px;font:inherit;font-size:14px;background:var(--surface);color:var(--ink);font-variant-numeric:tabular-nums}
+.adm-root .dfield-btn svg{color:var(--ink)}
+.adm-root .dfield-btn:hover{border-color:var(--muted)}
+.adm-root .dfield-native{position:absolute;left:0;bottom:0;width:100%;height:100%;opacity:0;pointer-events:none;border:0;padding:0}

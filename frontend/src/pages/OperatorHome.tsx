@@ -161,13 +161,13 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
           <>
             {/* Table (md and up) */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm text-left [&_th]:align-middle [&_td]:align-middle">
                 <thead>
                   <tr className="text-left text-[11px] font-semibold tracking-wider uppercase text-slate-500 border-b border-slate-200">
                     <th className="py-3 px-2.5">Barcode</th>
                     <th className="py-3 px-2.5">Part</th>
-                    <th className="py-3 px-2.5 text-right">Items</th>
-                    <th className="py-3 px-2.5 text-right">Bad</th>
+                    <th className="py-3 px-2.5">Items</th>
+                    <th className="py-3 px-2.5">Bad</th>
                     <th className="py-3 px-2.5">Clearance</th>
                     <th className="py-3 px-2.5">Status</th>
                     <th className="py-3 px-1 w-6" aria-label="Open" />
@@ -185,8 +185,8 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                       >
                         <td className="py-3.5 px-2.5 whitespace-nowrap">{b.lot_number}</td>
                         <td className="py-3.5 px-2.5">{b.product_name || b.template?.part_name || '—'}</td>
-                        <td className="py-3.5 px-2.5 text-right tabular-nums">{b.lot_quantity ?? '—'}</td>
-                        <td className={`py-3.5 px-2.5 text-right tabular-nums ${bad > 0 ? 'text-red-600 font-medium' : ''}`}>{bad}</td>
+                        <td className="py-3.5 px-2.5 tabular-nums">{b.lot_quantity ?? '—'}</td>
+                        <td className={`py-3.5 px-2.5 tabular-nums ${bad > 0 ? 'text-red-600 font-medium' : ''}`}>{bad}</td>
                         <td className="py-3.5 px-2.5">{clearanceText(b)}</td>
                         <td className="py-3.5 px-2.5">
                           <span className={`inline-block whitespace-nowrap px-3 py-1 rounded-full text-xs font-semibold ${pill.cls}`}>
@@ -194,7 +194,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                           </span>
                         </td>
                         <td className="py-3.5 px-1 text-slate-300">
-                          <ChevronRight className="w-4 h-4" />
+                          <ChevronRight className="w-4 h-4 block" />
                         </td>
                       </tr>
                     );
