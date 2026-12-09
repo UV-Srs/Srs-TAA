@@ -208,7 +208,7 @@ export const AuditLogsView: React.FC = () => {
           <div className="adm-loading"><div className="adm-spin" />Loading audit logs…</div>
         ) : (
           <div className={`au-scroll ${isLoading ? 'busy' : ''}`}>
-            <table className="vt sv-table">
+            <table className="vt sv-table ctable">
               <thead>
                 <tr>
                   <th>Date and time</th>
@@ -232,23 +232,23 @@ export const AuditLogsView: React.FC = () => {
                     const who = actorOf(l);
                     return (
                       <tr key={l.log_id} className="click" onClick={() => setSelected(l)}>
-                        <td className="nowrap">{fmtTime(l.created_at)}</td>
-                        <td>
+                        <td className="nowrap ct-h">{fmtTime(l.created_at)}</td>
+                        <td data-label="User">
                           <div className="person">
                             <span className="av">{(who.name || '?').charAt(0).toUpperCase()}</span>
                             <b>{who.name}</b>
                           </div>
                         </td>
-                        <td>{rolePill(l.role)}</td>
-                        <td className="nowrap"><b>{act.label}</b><div className="sub">{categoryOf(l.action_type)}</div></td>
-                        <td className="mono nowrap">
+                        <td data-label="Role">{rolePill(l.role)}</td>
+                        <td className="nowrap" data-label="Action"><b>{act.label}</b><div className="sub">{categoryOf(l.action_type)}</div></td>
+                        <td className="mono nowrap" data-label="Lot barcode">
                           {l.batch_id
                             ? (lotCodes[l.batch_id] || `Lot #${l.batch_id}`)
                             : l.sheet_id
                               ? <>{l.sheet_id}<div className="sub">Template</div></>
                               : <span className="sub">—</span>}
                         </td>
-                        <td className="sub"><div className="au-det" title={summarise(l.details)}>{summarise(l.details)}</div></td>
+                        <td className="sub" data-label="Details"><div className="au-det" title={summarise(l.details)}>{summarise(l.details)}</div></td>
                       </tr>
                     );
                   })

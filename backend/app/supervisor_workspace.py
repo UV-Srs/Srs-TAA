@@ -175,6 +175,48 @@ def get_review(db: Session, batch: InspectionBatch, create: bool = False) -> Opt
     return review
 
 
+def spot_check_progress(batch: InspectionBatch, review: Optional[SupervisorLotReview]) -> Dict[str, Any]:
+    """
+    The spot-check rule, shared by every route that finishes a lot (save / sign, the older review call, release hold)
+    and by the report preview. The supervisor must spot-check the sheet's number of good items (template Rules,
+    spot_check_count; fewer when the lot has fewer good items), and on each one every dimension must be measured
+    (a sample reading, or a spot reading).
+
+    Returns {"spots": spot checks on good items, "done": complete ones, "required": how many are needed,
+    "message": None when the rule is met, else what is missing}.
+    """
+    li = lot_items(batch, review)
+    parts, columns = li["parts"], li["columns"]
+    answers = {c: v for c, v in ((review.item_answers if review else None) or {}).items() if c in columns}
+
+    def _good(i: int, c: str) -> bool:
+        return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
+
+    good_cols = [c for i, c in enumerate(columns) if _good(i, c)]
+    required = min(spot_limit(batch.template), len(good_cols))
+    spots = {c: v for c, v in ((review.spot_checks if review else None) or {}).items() if c in good_cols}
+
+    def _measured(c: str) -> bool:
+        i = columns.index(c)
+        spot_dims = spots[c].get("dims") or {}
+        for it in li["dims_items"]:
+            pid = str(it.item_id)
+            vals = li["dims"][pid]
+            v = vals[i] if i < len(vals) else None
+            if v is None:
+                v = spot_dims.get(pid)
+            if v is None:
+                return False
+        return True
+
+    done = len([c for c in spots if _measured(c)])
+    message = None
+    if done < required:
+        message = (f"Spot checks: {done} of {required} complete. Mark at least {required} good "
+                   f"item{'s' if required != 1 else ''} as spot checks and enter every measurement on each.")
+    return {"spots": spots, "done": done, "required": required, "message": message}
+
+
 def serialize_template(t: SheetTemplate) -> Dict[str, Any]:
     items = sorted(t.control_items, key=lambda i: (i.display_order or 0, i.serial_no or 0))
     visual = [i for i in items if is_visual(i) and is_operator_item(i)]
@@ -210,6 +252,12 @@ def serialize_template(t: SheetTemplate) -> Dict[str, Any]:
 
 def _person(user: Optional[User]) -> Optional[Dict[str, Any]]:
     return {"id": user.user_id, "name": user.full_name} if user else None
+
+
+def lot_creator(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Optional[Dict[str, Any]]:
+    """"Prepared by" on the report: the admin who created the lot's template (SheetTemplate.created_by)."""
+    user = users.get(b.template.created_by) if b.template and b.template.created_by else None
+    return {"by": _person(user)} if user else None
 
 
 def extend_columns(cols: List[str], n: int) -> List[str]:
@@ -400,6 +448,8 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
         "ts": iso(ts),
         "op": op,
         "opBy": op_by,
+        # The admin who created the lot's template ("Prepared by" on the report sign-off).
+        "admin": lot_creator(db, b, users),
         # The operator's own clearance choice; older lots (submitted before it was stored) fall back to the derived wording.
         "clearance": ({"d": b.operator_clearance, "note": b.operator_clearance_note or ""} if b.operator_clearance
                       else {"d": clearance_text(b.operator_decision, parts), "note": ""} if b.operator_decision else None),

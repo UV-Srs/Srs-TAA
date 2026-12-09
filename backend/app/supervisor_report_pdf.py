@@ -550,7 +550,9 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     story = blocks.setdefault("sign", [])
     story += _section("Sign-off")
     approved = f"{sup_name}, Supervisor, {_time(sup.get('at'))}" if read_only and sup else f"{sup_name}, Supervisor, on saving"
-    sign = Table([[Paragraph("Checked by", S_TH), Paragraph(esc(f"{op_name or '—'}, Operator, {_time(op.get('at'))}"), S_TXT_B)],
+    admin_name = short_name(((lot.get("admin") or {}).get("by") or {}).get("name"))
+    sign = Table([[Paragraph("Prepared by", S_TH), Paragraph(esc(f"{admin_name or '—'}, Admin"), S_TXT_B)],
+                  [Paragraph("Checked by", S_TH), Paragraph(esc(f"{op_name or '—'}, Operator, {_time(op.get('at'))}"), S_TXT_B)],
                   [Paragraph("Approved by", S_TH), Paragraph(esc(approved), S_TXT_B)]],
                  colWidths=[40 * mm, width - 40 * mm], hAlign="LEFT")
     sign.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -2), 0.4, LINE), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -576,5 +578,108 @@ def generate_supervisor_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any], rev
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=page, leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm,
                             bottomMargin=12 * mm, title=f"{lot.get('code')} lot report", author=sup_name)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
+
+
+def generate_operator_report_pdf(lot: Dict[str, Any], tpl: Dict[str, Any]) -> bytes:
+    """The operator's lot report as a PDF: the same content the Operator Portal shows once the operator
+    submits (OperatorInspection ReportPreview): Items / Good / Bad, lot details, the item grid with the
+    operator's answers and item results, and the operator's sign-off. No supervisor content."""
+    sheet = tpl.get("sheet") or {}
+    items: List[Dict[str, Any]] = tpl.get("items") or []
+    parts: List[Optional[Dict[str, Any]]] = lot.get("parts") or []
+    n_items = len(parts)
+    n_bad = sum(1 for p in parts if p and p.get("r") == "NG")
+    n_good = sum(1 for p in parts if p and p.get("r") == "OK")
+    op = lot.get("op") or {}
+    op_name = (op.get("by") or {}).get("name") or "—"
+    part_name = lot.get("name") if lot.get("name") and lot.get("name") != lot.get("code") else sheet.get("partName")
+
+    page = landscape(A4)
+    width = page[0] - 20 * mm
+    story: List[Any] = [
+        Paragraph("Lot report", S_TITLE),
+        Paragraph(esc(f"Submitted by {op_name}, {_time(op.get('at'))}. With the supervisor for review."
+                      if op.get("at") else "Every item and every check, as recorded."), S_SUB),
+        Spacer(1, 3 * mm),
+    ]
+
+    summary = [("Items", str(n_items), INK), ("Good", str(n_good), OK_C), ("Bad", str(n_bad), NG_C if n_bad else INK)]
+    sum_tbl = Table([[Paragraph(f'<font size="13" color="{c.hexval()}">{esc(v)}</font><br/>'
+                                f'<font size="6.5" color="#677386">{esc(k)}</font>', S_SUMMARY) for k, v, c in summary]],
+                    colWidths=[28 * mm] * 3, hAlign="LEFT")
+    sum_tbl.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.4, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.4, LINE),
+                                 ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    meta = [("Part no.", sheet.get("part")), ("Part name", part_name), ("Model", sheet.get("model")),
+            ("Vendor", sheet.get("vendor")), ("Lot barcode", lot.get("code")),
+            ("Date", _time(lot.get("date")).split(",")[0]), ("Items", str(n_items)), ("Inspected by", op_name)]
+    cell = lambda k, v: [Paragraph(esc(k.upper()), S_DT), Paragraph(esc(v or "—"), S_DD)]
+    meta_tbl = Table([[cell(*meta[i]) for i in range(r, r + 4)] for r in (0, 4)], colWidths=[width / 4] * 4)
+    meta_tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), SURFACE2), ("GRID", (0, 0), (-1, -1), 2, colors.white),
+                                  ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    story += [sum_tbl, Spacer(1, 2.5 * mm), meta_tbl]
+
+    # Item grid: 30 items per block, S.No / Control item / Content / Method, then one column per item.
+    fixed = [9 * mm, 36 * mm, 46 * mm, 21 * mm]
+    nf = len(fixed)
+    item_w = (width - sum(fixed)) / PER
+    pages = max(1, -(-n_items // PER))
+    for k in range(pages):
+        idx = list(range(k * PER, min(n_items, (k + 1) * PER)))
+        pad = PER - len(idx)
+        head = [Paragraph("S.NO", S_THC), Paragraph("CONTROL ITEM", S_TH), Paragraph("CONTENT", S_TH),
+                Paragraph("METHOD", S_TH)] + [Paragraph(str(i + 1), S_THC) for i in idx] + [""] * pad
+        rows = [head, [Paragraph("VISUAL CHECKS", S_TH)] + [""] * (nf - 1 + PER)]
+        style = [("SPAN", (0, 1), (-1, 1)), ("BACKGROUND", (0, 1), (-1, 1), SURFACE2)]
+        for n, x in enumerate(items):
+            row = [Paragraph(str(n + 1), S_C), Paragraph(f"<b>{esc(x['t'])}</b>", S_TXT),
+                   Paragraph(esc(x.get("desc")), S_SMALL), Paragraph(esc(x.get("method") or "—"), S_SMALL)]
+            for c, i in enumerate(idx):
+                p = parts[i]
+                if not p:
+                    row.append("")
+                    continue
+                no = p.get("r") == "NG" and any(g["id"] == x["id"] for g in p.get("ng") or [])
+                row.append(Mark("cross", MARK, NG_C) if no else Mark("tick", MARK, OK_C))
+                if no:
+                    style.append(("BACKGROUND", (nf + c, len(rows)), (nf + c, len(rows)), NG_BG))
+            rows.append(row + [""] * pad)
+        res_row = [Paragraph("<b>Item result</b>", S_TXT)] + [""] * (nf - 1)
+        for c, i in enumerate(idx):
+            p = parts[i]
+            res_row.append("" if not p else Mark("cross", MARK, NG_C) if p.get("r") == "NG" else Mark("tick", MARK, OK_C))
+            if p and p.get("r") == "NG":
+                style.append(("BACKGROUND", (nf + c, len(rows)), (nf + c, len(rows)), NG_BG))
+        rows.append(res_row + [""] * pad)
+        n = len(rows)
+        style = [("SPAN", (0, n - 1), (nf - 1, n - 1)), ("BACKGROUND", (0, n - 1), (-1, n - 1), SURFACE2)] + style + \
+                [("LEFTPADDING", (nf, 0), (-1, -1), 0), ("RIGHTPADDING", (nf, 0), (-1, -1), 0)]
+        tbl = Table(rows, colWidths=fixed + [item_w] * PER, repeatRows=1, hAlign="LEFT")
+        tbl.setStyle(_base_style(style))
+        label = Paragraph(f"<b>Items {idx[0] + 1 if idx else 0} – {idx[-1] + 1 if idx else 0}</b>   "
+                          f'<font color="#677386">Page {k + 1} of {pages}</font>', S_TXT)
+        story += [Spacer(1, 4 * mm), KeepTogether([label, Spacer(1, 1 * mm), tbl])]
+
+    story += _section("Sign-off")
+    sign = Table([[Paragraph("Checked by", S_TH),
+                   Paragraph(esc(f"{op_name}, Operator, {_time(op.get('at')) or 'on submitting'}"), S_TXT_B)]],
+                 colWidths=[40 * mm, width - 40 * mm], hAlign="LEFT")
+    sign.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                              ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    story.append(sign)
+
+    def footer(c, doc):
+        c.saveState()
+        c.setFont("Helvetica", 6.5)
+        c.setFillColor(MUTED)
+        part = " ".join(x for x in (sheet.get("part"), sheet.get("partName")) if x)
+        c.drawString(10 * mm, 6 * mm, f"{lot.get('code')} lot report" + (f" · {part}" if part else ""))
+        c.drawRightString(page[0] - 10 * mm, 6 * mm, f"Page {doc.page}")
+        c.restoreState()
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=page, leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm,
+                            bottomMargin=12 * mm, title=f"{lot.get('code')} lot report", author=op_name)
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()

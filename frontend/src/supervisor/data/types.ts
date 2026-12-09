@@ -120,6 +120,8 @@ export interface Lot {
   ts: string | null;            // ISO
   op: { by: PersonRef | null; at: string | null } | null;
   opBy: PersonRef | null;
+  /** The admin who created the lot's template ("Prepared by" on the report). */
+  admin?: { by: PersonRef | null } | null;
   clearance: { d: string; note: string } | null;
   columns: string[];
   parts: Part[];

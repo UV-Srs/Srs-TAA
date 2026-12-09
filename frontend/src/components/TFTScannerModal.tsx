@@ -334,7 +334,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
                   type="button"
                   disabled={isLoadingCamera}
                   onClick={startCamera}
-                  className="px-4 py-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm mx-auto"
+                  className="px-4 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm mx-auto"
                 >
                   {isLoadingCamera ? (
                     <>

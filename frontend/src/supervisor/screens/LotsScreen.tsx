@@ -3,6 +3,7 @@ import type { Lot, Workspace } from '../data';
 import { protoTime, shortName, shortTime, waitTxt } from '../logic/format';
 import { REVIEWABLE_STATUSES, lotTs, nSamples, stats, svAllLots, svProgress, svStatusOf } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
+import { Pager, usePagination } from '../../components/Pager';
 
 const RANK = { New: 0, Pending: 1, 'On hold': 2, Completed: 3 } as const;
 
@@ -22,7 +23,8 @@ function svRows(ws: Workspace, supQ: string, svPre: string, svOp: string): Lot[]
 
 /** Prototype svLots() */
 export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = ({ ws, c }) => {
-  const rows = svRows(ws, c.supQ, c.svPre, c.svOp);
+  const rows = React.useMemo(() => svRows(ws, c.supQ, c.svPre, c.svOp), [ws, c.supQ, c.svPre, c.svOp]);
+  const pg = usePagination(rows, `${c.supQ}|${c.svPre}|${c.svOp}`);
   const q = c.supQ.trim().toUpperCase();
   const operators = ws.users.filter((u) => u.role === 'operator');
 
@@ -72,9 +74,10 @@ export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = 
                   {q ? `No lot matches “${q}”.` : 'No lots with this status.'}
                 </td>
               </tr>
-            ) : rows.map((x) => <LotRow key={x.id} ws={ws} x={x} onOpen={() => void c.openFromList(x)} />)}
+            ) : pg.pageItems.map((x) => <LotRow key={x.id} ws={ws} x={x} onOpen={() => void c.openFromList(x)} />)}
           </tbody>
         </table>
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
       </div>
       <p className="sub" style={{ marginTop: 8 }}>New and pending lots first, oldest at the top. Tap a lot to open it.</p>
     </div>

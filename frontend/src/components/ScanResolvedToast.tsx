@@ -45,7 +45,7 @@ export const ScanResolvedToast: React.FC<ScanResolvedToastProps> = ({
         <button
           onClick={onOpen}
           disabled={isOpening}
-          className="mt-3 w-full py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded transition-colors flex items-center justify-center gap-2"
+          className="mt-3 w-full py-2 text-sm font-semibold bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 disabled:opacity-60 rounded transition-colors flex items-center justify-center gap-2"
         >
           {isOpening
             ? <><Loader2 className="w-4 h-4 animate-spin" /> Opening…</>

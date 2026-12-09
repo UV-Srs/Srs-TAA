@@ -50,6 +50,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, selectedId, 
         </div>
       )}
 
+      {/* Every template is listed; the column scrolls (no pages). */}
       {filtered.map((s) => {
         const items = s.control_items || [];
         const sup = items.filter((i) => i.assigned_role === 'supervisor').length;

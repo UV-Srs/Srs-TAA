@@ -1,7 +1,7 @@
 """Daily lot quota: how many different lots a user may open or create per day.
 
-Operators and supervisors: LOT_SCAN_LIMIT lots opened per day (default 2).
-Admins: LOT_CREATE_LIMIT lots created per day (default 2); opening lots is not limited.
+Operators and supervisors: LOT_SCAN_LIMIT lots opened per day (default 50).
+Admins: LOT_CREATE_LIMIT lots created per day (default 50); opening lots is not limited.
 
 A slot is used the FIRST time a user opens a given lot on a given day. Opening the same lot again that
 day is free, and so is a scan that finds nothing. The day is the India-time calendar day.

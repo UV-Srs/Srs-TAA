@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import { InspectionBatch, User } from '../types';
 import { UniversalScanBar } from '../components/UniversalScanBar';
+import { Pager, usePagination } from '../components/Pager';
 
 interface OperatorHomeProps {
   currentUser: User;
@@ -13,7 +14,6 @@ interface OperatorHomeProps {
 }
 
 const WAITING_STATUSES = ['CREATED_PENDING_OPERATOR', 'OPERATOR_IN_PROGRESS', 'pending', 'op_progress'];
-const PAGE_SIZE = 10;
 
 // Number of items the operator marked bad (computed by the server from the saved results)
 const badCount = (b: InspectionBatch) => b.bad_item_count ?? 0;
@@ -66,7 +66,6 @@ const clearanceText = (b: InspectionBatch): string => {
 
 export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches, onOpenBatch, onTemplateResolved, onUsePhoneAsScanner }) => {
   const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
 
   // Only lots this operator scanned (prepared_by is set when they scan or submit a lot).
   // Lots still in progress come first so unfinished work is at the top.
@@ -96,7 +95,8 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
     return [b.lot_number, b.product_name, b.template?.part_name, b.line_name]
       .some((v) => (v || '').toLowerCase().includes(q));
   });
-  const visible = showAll ? filtered : filtered.slice(0, PAGE_SIZE);
+  const pg = usePagination(filtered, query);
+  const visible = pg.pageItems;
 
   const stats = [
     { value: today.lots, label: 'Lots inspected' },
@@ -237,15 +237,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
               })}
             </ul>
 
-            {filtered.length > PAGE_SIZE && (
-              <button
-                type="button"
-                onClick={() => setShowAll(!showAll)}
-                className="mt-3 w-full py-2 text-sm font-medium text-brand hover:bg-brand-soft rounded-lg transition-colors"
-              >
-                {showAll ? 'Show fewer' : `Show all ${filtered.length} lots`}
-              </button>
-            )}
+            <Pager className="mt-2" page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
           </>
         )}
       </section>

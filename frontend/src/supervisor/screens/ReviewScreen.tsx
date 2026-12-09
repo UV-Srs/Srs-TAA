@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
   ITEM_FILTERS, SV_TAG, checkNeedsRemark, checkRemarkOf, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkCheckIds, sampleChecks,
-  sampleParams, spotDimValue, spotMissing, spotUsesSample, spotsNeeded, st, supRejected, svProgress, svStatusItem,
+  sampleParams, spotDimValue, spotMissing, spotUsesSample, spotsNeeded, spotsOf, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
@@ -322,10 +322,16 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const toSpot = NSP - pr.spot;
   if (toDecide > 0) todo.push(`${toDecide} bad item${toDecide > 1 ? 's' : ''} to decide`);
   if (toSpot > 0) {
-    const open = pr.spotMarked - pr.spot;
-    todo.push(open > 0
-      ? `${toSpot} spot check${toSpot > 1 ? 's' : ''} (${open} need${open > 1 ? '' : 's'} dimension readings)`
-      : `${toSpot} spot check${toSpot > 1 ? 's' : ''}`);
+    // Spot checks are mandatory: say how many are done, which marked items still need measurements,
+    // and how many more good items to mark.
+    const unmeasured = spotsOf(L).filter((k) => !supRejected(L, k) && spotMissing(ws, L, k) > 0);
+    const toMark = Math.max(0, toSpot - unmeasured.length);
+    const steps: string[] = [];
+    if (unmeasured.length) {
+      steps.push(`measure item${unmeasured.length > 1 ? 's' : ''} ${unmeasured.slice(0, 5).map((k) => k + 1).join(', ')}${unmeasured.length > 5 ? '…' : ''}`);
+    }
+    if (toMark) steps.push(`mark ${toMark} more good item${toMark > 1 ? 's' : ''} as spot check${toMark > 1 ? 's' : ''}`);
+    todo.push(`spot checks ${pr.spot} of ${NSP} done${steps.length ? ` (${steps.join('; ')})` : ''}`);
   }
   let hint: React.ReactNode;
   if (!done) hint = `To finish: ${todo.join(', ')}.`;
@@ -335,7 +341,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   return (
     <div className="opshell">
       <LotBar lot={L} onBack={c.svlots} />
-      {c.supMsg && <div className="listmsg sv-ban">{c.supMsg} Next lot opened.</div>}
+      {c.supMsg && <div className="listmsg sv-ban">{c.supMsg}</div>}
       {c.errMsg && <div className="listmsg sv-ban">{c.errMsg}</div>}
       {L.returnNote && <div className="banner sv-ban"><b>Reopened by admin</b>{L.returnNote}</div>}
       <section className="layout svlayout">

@@ -111,7 +111,7 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({
           {/* Header */}
           <div className="modal-h">
             <div>
-              <h3 id="cbm-title">New inspection batch</h3>
+              <h3 id="cbm-title">New Lot</h3>
               <p className="sub">Release lot to shop floor for operator inspection</p>
             </div>
             <button type="button" className="ghost" onClick={onClose} aria-label="Close">
@@ -205,7 +205,7 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({
               disabled={isSubmitting || !lotNumber || !selectedSheetId}
             >
               <CheckCircle2 className="w-4 h-4" />
-              {isSubmitting ? 'Creating…' : 'Create batch'}
+              {isSubmitting ? 'Creating…' : 'Create lot'}
             </button>
           </div>
         </form>

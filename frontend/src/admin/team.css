@@ -20,8 +20,9 @@
 .adm-root .team-page .acts .ibtn.del:hover{background:var(--ng-bg);color:var(--ng)}
 .adm-root .team-page .acts .ibtn:disabled{opacity:.35;cursor:not-allowed}
 .adm-root .team-page .acts .ibtn:disabled:hover{background:none;color:var(--muted)}
-/* Same alignment in every column: numbers line up on the left like the text columns
-   (headers too). Only the edit / delete icons stay at the right edge of the row. */
+/* Same alignment in every column, the Action column too: everything lines up on the left with its header. */
 .adm-root .team-page .sv-table th,.adm-root .team-page .sv-table td,
 .adm-root .team-page .sv-table th.n,.adm-root .team-page .sv-table td.n{text-align:left}
-.adm-root .team-page .sv-table td.acts{text-align:right}
+.adm-root .team-page .sv-table td.acts,.adm-root .team-page .sv-table th.acts{text-align:left;white-space:nowrap}
+/* The edit icon sits centred in a 38px button: pull the first button back so the icon starts under "Action". */
+@media (min-width: 901px) { .adm-root .team-page .sv-table td.acts > .ibtn:first-child{margin-left:-11px} }

@@ -6,7 +6,8 @@ import {
   ShieldCheck, WifiOff, LogOut, ChevronDown, Check, UserCircle2
 } from 'lucide-react';
 import { getQueuedMutations, removeQueuedMutations } from '../db';
-import { syncOfflineQueue, fetchNotifications, markNotificationsRead, loginUser, fetchMyQuota, type LotQuota } from '../api';
+import { syncOfflineQueue, fetchNotifications, markNotificationsRead, loginUser } from '../api';
+import { useLotQuota, quotaLabel, quotaTitle } from './LotQuotaBadge';
 import { onNotificationDispatched } from '../liveSync';
 
 interface HeaderProps {
@@ -39,24 +40,9 @@ export const Header: React.FC<HeaderProps> = ({
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState<boolean>(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState<boolean>(false);
-  const [quota, setQuota] = useState<LotQuota | null>(null);
-
-  // Daily lot allowance ("Lots today 1/2"). Loaded once, then refreshed after a lot is opened or created
-  // and when the tab comes back into view; it does not poll.
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    const load = () => { fetchMyQuota().then((q) => { if (!cancelled) setQuota(q); }).catch(() => {}); };
-    const onVisible = () => { if (!document.hidden) load(); };
-    load();
-    window.addEventListener('taa:quota', load);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('taa:quota', load);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [user?.user_id]);
+  // Daily lot allowance. Admins and supervisors see it at the bottom of their left sidebar
+  // (LotQuotaBadge); operators have no sidebar, so theirs stays in this header.
+  const quota = useLotQuota(user?.role === 'operator' ? user.user_id : undefined);
 
   const notifRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -204,15 +190,6 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           )}
 
-          {quota && quota.limit != null && (
-            <span
-              className={`taps ${quota.remaining === 0 ? 'warn' : ''}`}
-              title={`${quota.action === 'CREATE' ? 'Lots you can create' : 'Lots you can open'} per day. Resets at midnight (IST).`}
-            >
-              {quota.action === 'CREATE' ? 'Lots created today' : 'Lots opened today'} <b>{quota.used}/{quota.limit}</b>
-            </span>
-          )}
-
           <div className="bellwrap" ref={notifRef}>
             <button
               type="button"
@@ -353,9 +330,9 @@ export const Header: React.FC<HeaderProps> = ({
                   ? 'bg-[var(--warn-bg)] text-[var(--warn)] border-[var(--warn)]'
                   : 'bg-[var(--surface2)] text-[var(--muted)] border-[var(--line)]'
               }`}
-              title={`${quota.action === 'CREATE' ? 'Lots you can create' : 'Lots you can open'} per day. Resets at midnight (IST).`}
+              title={quotaTitle(quota)}
             >
-              <span>{quota.action === 'CREATE' ? 'Lots created today' : 'Lots opened today'}</span>
+              <span>{quotaLabel(quota)}</span>
               <span className="font-bold">{quota.used}/{quota.limit}</span>
             </div>
           )}

@@ -336,6 +336,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         )}
         <div className="card signoff">
           <table className="vt"><tbody>
+            <tr><th>Prepared by</th><td>{shortName(L.admin?.by?.name) || '—'} <span className="sub">Admin</span></td></tr>
             <tr><th>Checked by</th><td>{shortName(L.op?.by?.name) || '—'} <span className="sub">Operator, {protoTime(L.op?.at)}</span></td></tr>
             <tr><th>Approved by</th><td>{readOnly && L.sup
               ? <>{shortName(L.sup.by?.name)} <span className="sub">Supervisor, {protoTime(L.sup.at)}</span></>

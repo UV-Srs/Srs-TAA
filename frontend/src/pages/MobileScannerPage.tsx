@@ -144,7 +144,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
           onClick={() => setIsScanOpen(true)}
           disabled={isOpening}
           style={{ width: 'clamp(176px, 38vmin, 520px)', height: 'clamp(176px, 38vmin, 520px)' }}
-          className="rounded-full bg-white text-slate-900 flex flex-col items-center justify-center gap-3 shadow-2xl active:scale-95 transition-transform disabled:opacity-40"
+          className="rounded-full bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 flex flex-col items-center justify-center gap-3 shadow-2xl active:scale-95 transition-transform disabled:opacity-40"
         >
           <ScanLine style={{ width: '28%', height: '28%' }} />
           <span className="font-bold tracking-wide" style={{ fontSize: 'clamp(14px, 3.2vmin, 32px)' }}>TAP TO SCAN</span>

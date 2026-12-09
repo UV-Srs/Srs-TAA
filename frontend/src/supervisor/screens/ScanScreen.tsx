@@ -84,7 +84,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
           </div>
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="sv-scanacts">
-            <button className="btn" onClick={() => setCameraOpen(true)} disabled={scanBusy}>Scan with camera</button>
+            <button className="btn primary" onClick={() => setCameraOpen(true)} disabled={scanBusy}>Scan with camera</button>
             <button className="btn" onClick={() => nativeRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
           </div>
           <input

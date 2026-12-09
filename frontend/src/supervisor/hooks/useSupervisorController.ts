@@ -3,8 +3,8 @@ import { onBatchCreated, onBatchUpdated, onCellUpdated } from '../../liveSync';
 import { supervisorService, type CheckResult, type Disposition, type Lot, type SpotCheck, type Workspace } from '../data';
 import { shortName } from '../logic/format';
 import {
-  REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, lotTs, nItems, nSamples, paramsOf,
-  itemDecision, needsRemark, prunedRemarks, spotUsesSample, spotsOf, supChecksOf, supLots, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
+  REVIEWABLE_STATUSES, STATUS_TXT, SUPERVISOR_STATUSES, badIdx, dimValue, effAns, nItems, nSamples, paramsOf,
+  itemDecision, needsRemark, prunedRemarks, spotUsesSample, spotsOf, supChecksOf, supRejected, svStatusItem, svVisibleItems, templateOf, type ItemFilter,
 } from '../logic/rules';
 
 /** Prototype svView. Scanning lives on the dashboard (as in the reference), not on its own screen. */
@@ -620,22 +620,12 @@ export function useSupervisorController() {
       flushAll();
       await writeQueue.current; // make sure every reading and decision reached the server first
       const res = await supervisorService.sign(L.id);
-      const fresh = (await reload()) ?? wsRef.current;
-      const msg = `${L.code} ${res.status === 'onhold' ? 'saved and kept on hold' : 'completed'}.`;
-      setSupMsg(msg);
-      // Next lot: the oldest waiting lot, unless another supervisor is reviewing it.
-      let nx: Lot | undefined = fresh ? supLots(fresh.lots).sort((a, b) => lotTs(a) - lotTs(b))[0] : undefined;
-      if (nx && nx.lockBy && nx.lockBy.id !== fresh?.me.id) nx = undefined;
-      if (nx) {
-        const opened = await supervisorService.openLot(nx.id);
-        if (opened.ok) {
-          const again = (await reload()) ?? fresh;
-          enterReview(lotOf(nx.id, again) ?? nx);
-          setSupMsg(msg);
-          return;
-        }
-      }
-      setSvView('lots');
+      await reload();
+      // Once a lot is finished, go back to the dashboard. The next lot is NOT opened automatically:
+      // the user scans or picks it themselves.
+      setSupMsg(`${L.code} ${res.status === 'onhold' ? 'saved and kept on hold' : 'completed'}.`);
+      setKp(false);
+      setSvView('dash');
     } catch (err) {
       setErrMsg(`Couldn’t save the lot: ${err instanceof Error ? err.message : 'please try again.'}`);
       void reload();

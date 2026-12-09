@@ -4,6 +4,7 @@ import { resolveQR } from '../api';
 import { User, QRResolveResult } from '../types';
 import { OnTheFlyRegisterModal } from './OnTheFlyRegisterModal';
 import { TFTScannerModal } from './TFTScannerModal';
+import { decodeImageFile } from '../lib/barcodeDecode';
 
 interface UniversalScanBarProps {
   currentUser: User;
@@ -121,6 +122,20 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
     }
   };
 
+  // "Take photo and scan": the phone/tablet camera app (or a file picker on desktop), then decode the photo.
+  const photoRef = useRef<HTMLInputElement>(null);
+  const handlePhoto = async (file: File) => {
+    setIsResolving(true);
+    setFeedback(null);
+    const code = await decodeImageFile(file).catch(() => null);
+    setIsResolving(false);
+    if (!code) {
+      setFeedback({ text: 'Couldn’t read a barcode in that photo. Try again closer and steadier, or type the number.', isError: true });
+      return;
+    }
+    await handleProcessCode(code);
+  };
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     handleProcessCode(scanInput);
@@ -184,8 +199,29 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           </button>
         </form>
         <p className={`mt-2 text-xs ${feedback?.isError ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
-          {feedback ? feedback.text : 'No device? Tap the barcode picture to scan with the camera.'}
+          {feedback ? feedback.text : 'No device? Scan with the camera or take a photo of the barcode.'}
         </p>
+        <div className="mt-3 grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+          <button type="button" className="btn primary" onClick={() => setIsCameraScannerOpen(true)} disabled={isResolving}>
+            <Camera className="w-4 h-4" />
+            Scan with camera
+          </button>
+          <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={isResolving}>
+            Take photo and scan
+          </button>
+        </div>
+        <input
+          ref={photoRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void handlePhoto(file);
+          }}
+        />
       </div>
     </section>
   );

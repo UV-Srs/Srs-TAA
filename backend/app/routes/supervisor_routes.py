@@ -26,7 +26,7 @@ from backend.app.supervisor_workspace import (
     COMPLETED, PROTO_STATUS, REVIEWABLE, build_workspace, get_review, is_dimension, is_visual,
     lot_items, reading_status, sample_columns, serialize_lot, serialize_template, short_name, spot_limit, spots_needed, MIN_REMARK_LEN,
     SPOT_CHECKS_REQUIRED,
-    remark_check_ids,
+    remark_check_ids, spot_check_progress,
 )
 from backend.app.supervisor_report_pdf import generate_supervisor_report_pdf
 
@@ -98,6 +98,11 @@ def review_batch(
 
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == batch.sheet_id).first()
     decision_val = payload.decision.upper()
+
+    # Spot checks are mandatory for every supervisor decision (approve, reject or hold), as on the Save route.
+    sp = spot_check_progress(batch, get_review(db, batch))
+    if sp["message"]:
+        raise HTTPException(status_code=422, detail=sp["message"])
 
     now = datetime.utcnow()
     sup_revs = batch.supervisor_reviews or {}
@@ -290,7 +295,13 @@ def download_supervisor_report_pdf(
         raise HTTPException(status_code=404, detail="Lot not found")
     if batch.status not in REVIEWABLE | COMPLETED:
         raise HTTPException(status_code=422, detail={"message": "This lot has no supervisor report yet.", "status": batch.status})
-    users = {u.user_id: u for u in db.query(User).all()}
+    # The preview report (lot still under review) needs the mandatory spot checks first. A completed lot keeps its
+    # saved report.
+    if batch.status in REVIEWABLE:
+        sp = spot_check_progress(batch, get_review(db, batch))
+        if sp["message"]:
+            raise HTTPException(status_code=422, detail={"message": sp["message"], "status": batch.status})
+    users ={u.user_id: u for u in db.query(User).all()}
     lot = serialize_lot(db, batch, users)
     tpl = serialize_template(batch.template)
     # Samples beyond the lot's item count don't exist in this lot (sample j is item j+1).
@@ -685,34 +696,11 @@ def sign_supervisor_lot(
         raise HTTPException(status_code=422, detail=(
             f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
-    # The supervisor must spot-check the sheet's number of good items (template Rules, spot_check_count; fewer when
-    # the lot has fewer good items), and on each one every dimension must be measured (a sample reading, or a
-    # spot reading).
-    def _good(i: int, c: str) -> bool:
-        return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
-
-    good_cols = [c for i, c in enumerate(columns) if _good(i, c)]
-    required = min(spot_limit(batch.template), len(good_cols))
-    spots = {c: v for c, v in (review.spot_checks or {}).items() if c in good_cols}
-
-    def _measured(c: str) -> bool:
-        i = columns.index(c)
-        spot_dims = spots[c].get("dims") or {}
-        for it in li["dims_items"]:
-            pid = str(it.item_id)
-            vals = li["dims"][pid]
-            v = vals[i] if i < len(vals) else None
-            if v is None:
-                v = spot_dims.get(pid)
-            if v is None:
-                return False
-        return True
-
-    complete = [c for c in spots if _measured(c)]
-    if len(complete) < required:
-        raise HTTPException(status_code=422, detail=(
-            f"Spot checks: {len(complete)} of {required} complete. Mark at least {required} good "
-            f"item{'s' if required != 1 else ''} as spot checks and enter every measurement on each."))
+    # Spot checks are mandatory (same rule as every other route that finishes a lot; see spot_check_progress).
+    sp = spot_check_progress(batch, review)
+    if sp["message"]:
+        raise HTTPException(status_code=422, detail=sp["message"])
+    spots = sp["spots"]
     review.spot_checks = spots
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")

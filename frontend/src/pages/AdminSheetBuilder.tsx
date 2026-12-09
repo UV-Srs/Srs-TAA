@@ -3,7 +3,6 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { InspectionBatch, SheetTemplate } from '../types';
 import { createSheet, fetchBatches, fetchSheets, updateSheet, type ApiError } from '../api';
 import { registerNavGuard } from '../lib/navGuard';
-import { PrintLabelModal } from '../components/PrintLabelModal';
 import { TFTScannerModal } from '../components/TFTScannerModal';
 import { TemplateList } from '../components/templates/TemplateList';
 import { TemplateEditor } from '../components/templates/TemplateEditor';
@@ -32,6 +31,8 @@ export const AdminSheetBuilder: React.FC = () => {
 
   const [selectedId, setSelectedId] = useState('');
   const [isNew, setIsNew] = useState(false);
+  /** Phones show one pane at a time: the template list, or the editor (with a back button). */
+  const [phonePane, setPhonePane] = useState<'list' | 'edit'>('list');
   const [editorKey, setEditorKey] = useState(0);
   const [draft, setDraft] = useState<DraftTemplate>(blankTemplate());
   const [baseline, setBaseline] = useState<string>(snapshot(blankTemplate()));
@@ -55,7 +56,6 @@ export const AdminSheetBuilder: React.FC = () => {
 
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   const [deleteUid, setDeleteUid] = useState<string | null>(null);
-  const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [isScanOpen, setIsScanOpen] = useState(false);
 
   const clientValidation = useMemo(() => validate(draft, isNew), [draft, isNew]);
@@ -355,21 +355,22 @@ export const AdminSheetBuilder: React.FC = () => {
   );
 
   return (
-    <div className="tp-wrap">
+    <div className={`tp-wrap ${phonePane === 'edit' ? 'ph-edit' : 'ph-list'}`}>
         <TemplateList
           sheets={sheets}
           selectedId={selectedId}
           isNewSelected={isNew}
           newTitle={draft.document_title}
           onSelect={(id) => {
-            if (!isNew && id === selectedId) return;
+            if (!isNew && id === selectedId) { setPhonePane('edit'); return; }
             const s = sheets.find((x) => x.sheet_id === id);
-            if (s) guard(() => open(s));
+            if (s) guard(() => { open(s); setPhonePane('edit'); });
           }}
-          onNew={() => guard(() => openBlank())}
+          onNew={() => guard(() => { openBlank(); setPhonePane('edit'); })}
         />
 
         <div className="tp-right">
+        <button type="button" className="linkbtn tp-back" onClick={() => setPhonePane('list')}>← All templates</button>
         <TemplateEditor
           key={editorKey}
           notice={notice}
@@ -385,7 +386,6 @@ export const AdminSheetBuilder: React.FC = () => {
           onBasicChange={handleBasicChange}
           onScan={() => setIsScanOpen(true)}
           onPartNoBlur={handlePartNoBlur}
-          onViewQr={() => setIsPrintOpen(true)}
           onSave={handleSave}
           onAddItem={handleAdd}
           onLoadStandard={handleLoadStandard}
@@ -431,7 +431,6 @@ export const AdminSheetBuilder: React.FC = () => {
         </ConfirmDialog>
       )}
 
-      {isPrintOpen && <PrintLabelModal isOpen onClose={() => setIsPrintOpen(false)} sheetId={draft.sheet_id} />}
       {isScanOpen && (
         <TFTScannerModal
           isOpen

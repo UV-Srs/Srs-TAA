@@ -139,7 +139,7 @@ export const ScanNotFoundPopup: React.FC<ScanNotFoundPopupProps> = ({
           {onCreateBatch && (
             <button
               onClick={onCreateBatch}
-              className="flex-1 py-2.5 text-xs font-bold text-white bg-black hover:bg-slate-800 rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+              className="flex-1 py-2.5 text-xs font-bold bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Batch</span>
