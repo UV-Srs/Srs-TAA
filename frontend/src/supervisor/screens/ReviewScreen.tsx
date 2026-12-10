@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MIN_REMARK_LEN, type DimensionParam, type Lot, type Workspace } from '../data';
 import {
   ITEM_FILTERS, SV_TAG, checkNeedsRemark, checkRemarkOf, checkValue, dimValue, effAns, fmt, itemDecision, needsRemark, nItems, nSamples, paramsOf, remarkCheckIds, sampleChecks,
-  sampleParams, spotDimValue, spotMissing, spotUsesSample, st, supRejected, svProgress, svStatusItem,
+  sampleParams, spotDimValue, spotMissing, spotUsesSample, spotsNeeded, st, supRejected, svProgress, svStatusItem,
   svVisibleItems, templateOf, type ItemStatus,
 } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
@@ -131,7 +131,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
           </button>
           <span className="sub spotnote">
-            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> required: at least 3 spot checks, each with every measurement</>}
+            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> required: at least {spotsNeeded(L)} spot check{spotsNeeded(L) === 1 ? '' : 's'}, each with every measurement</>}
           </span>
         </div>
       )}

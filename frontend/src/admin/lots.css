@@ -1,0 +1,140 @@
+/* Admin Lots tab: the list of all lots (AdminLots, reference admLots) and one lot's checksheet
+ * (ChecksheetView inside .adm-sheet, reference admLot).
+ *
+ * ChecksheetView is shared with the operator portal. It carries a few extra class names (cs-*) that
+ * have no styles anywhere except here, under .adm-root .adm-sheet, so only the admin view changes.
+ * The selectors have three classes, so they win over the Tailwind utilities on the same elements. */
+
+/* ---------------- Lots list ---------------- */
+.adm-root .adm-lotspage .sv-hello .btn{min-height:44px}
+.adm-root .adm-lotspage .sv-tools select{min-width:200px}
+.adm-root .adm-lotdetail .backlink{margin:0 0 10px;padding:0}
+@media (max-width:900px){.adm-root .adm-sheet{padding:16px}}
+
+/* ---------------- One lot: its checksheet ---------------- */
+.adm-root .adm-sheet .cs-root{font-family:inherit;font-size:14px;padding-bottom:24px;display:flex;flex-direction:column;gap:14px}
+.adm-root .adm-sheet .cs-root>*{margin:0}
+.adm-root .adm-sheet .font-mono,.adm-root .adm-sheet .mono{font-family:inherit;font-variant-numeric:tabular-nums}
+
+/* Loading / nothing to show */
+.adm-root .adm-sheet .cs-loading{color:var(--muted);font-size:14px}
+.adm-root .adm-sheet .cs-loading span{font-size:14px;font-weight:500}
+.adm-root .adm-sheet .cs-empty{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);color:var(--muted)}
+.adm-root .adm-sheet .cs-empty h3{color:var(--ink);font-size:16px;font-weight:600}
+.adm-root .adm-sheet .cs-empty p{font-size:14px;color:var(--muted)}
+
+/* Banners: read-only record (neutral) and on hold (reference .banner, warn / ng) */
+.adm-root .adm-sheet .cs-banner{border-radius:14px;padding:14px 18px;box-shadow:none;font-size:14px;letter-spacing:0;text-transform:none}
+.adm-root .adm-sheet .cs-ro{background:var(--surface2);color:var(--ink);border:1px solid var(--line);font-weight:600}
+.adm-root .adm-sheet .cs-ro svg{color:var(--muted)}
+.adm-root .adm-sheet .cs-ro span:last-child{color:var(--muted);font-size:13px;font-weight:500}
+.adm-root .adm-sheet .cs-hold{background:var(--warn-bg);color:var(--warn);border:1px solid var(--warn)}
+.adm-root .adm-sheet .cs-hold.cs-overdue{background:var(--ng-bg);color:var(--ng);border-color:var(--ng)}
+.adm-root .adm-sheet .cs-hold>div>div{font-size:14px;font-weight:600}
+.adm-root .adm-sheet .cs-hold p{font-size:13px;margin:4px 0 0}
+.adm-root .adm-sheet .cs-hold span.block{font-size:12px;margin-top:2px;opacity:.85}
+
+/* Buttons (reference .btn / .primary) */
+.adm-root .adm-sheet .cs-btn{min-height:46px;padding:0 18px;font-size:15px;font-weight:600;border-radius:12px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);box-shadow:none}
+.adm-root .adm-sheet .cs-btn:hover{border-color:var(--muted);background:var(--surface)}
+.adm-root .adm-sheet .cs-btn.cs-primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary);box-shadow:0 2px 6px rgba(45,91,140,.22)}
+.adm-root .adm-sheet .cs-btn.cs-primary:hover{filter:brightness(1.08)}
+.adm-root .adm-sheet .cs-btn:disabled{opacity:.4;cursor:not-allowed;filter:none}
+
+/* Lot header (reference .tp-head with .codechip) */
+.adm-root .adm-sheet .cs-head{padding:18px 20px;border-bottom:1px solid var(--line);background:var(--surface)}
+.adm-root .adm-sheet .cs-head>div>div>div:first-child{gap:6px;margin-bottom:0}
+.adm-root .adm-sheet .cs-lot{font-size:13px;font-weight:600;background:var(--accent-soft);color:var(--primary);border-radius:8px;padding:3px 10px}
+.adm-root .adm-sheet .cs-chip{font-size:13px;font-weight:500;background:var(--surface2);color:var(--ink);border:0;border-radius:8px;padding:3px 10px}
+.adm-root .adm-sheet .cs-head .pill{font-size:11px}
+.adm-root .adm-sheet .cs-title{font-size:24px;font-weight:600;letter-spacing:-.015em;color:var(--ink);margin:10px 0 0;line-height:1.25}
+
+/* Inspection table (reference .vt / .sv-table) */
+.adm-root .adm-sheet .cs-table{font-size:14px;margin:0}
+.adm-root .adm-sheet .cs-table thead tr{background:transparent;border-bottom:1px solid var(--line)}
+.adm-root .adm-sheet .cs-table th{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:12px 10px;background:transparent;white-space:nowrap}
+.adm-root .adm-sheet .cs-table th:first-child,.adm-root .adm-sheet .cs-table td:first-child{padding-left:20px}
+.adm-root .adm-sheet .cs-table th:last-child,.adm-root .adm-sheet .cs-table td:last-child{padding-right:20px}
+.adm-root .adm-sheet .cs-table td{font-size:14px;padding:12px 10px;color:var(--ink);border-bottom:1px solid var(--line);vertical-align:middle;font-weight:400}
+.adm-root .adm-sheet .cs-table tbody tr:last-child td{border-bottom:0}
+.adm-root .adm-sheet .cs-row{border-left:0;border-bottom:0}
+.adm-root .adm-sheet .cs-row.cs-mine{background:var(--surface)}
+.adm-root .adm-sheet .cs-row.cs-mine:hover td{background:var(--surface2)}
+.adm-root .adm-sheet .cs-row.cs-other{background:var(--surface2)}
+.adm-root .adm-sheet .cs-row td:first-child{color:var(--muted);font-weight:600;font-size:13px}
+.adm-root .adm-sheet .cs-row td:nth-child(3){font-weight:600}
+.adm-root .adm-sheet .cs-row td:nth-child(4){font-size:13px;color:var(--muted)}
+.adm-root .adm-sheet .cs-table .text-slate-950,.adm-root .adm-sheet .cs-table .text-slate-900,.adm-root .adm-sheet .cs-table .text-slate-800,.adm-root .adm-sheet .cs-table .text-black{color:var(--ink)}
+.adm-root .adm-sheet .cs-table .text-slate-700,.adm-root .adm-sheet .cs-table .text-slate-600,.adm-root .adm-sheet .cs-table .text-slate-500,.adm-root .adm-sheet .cs-table .text-slate-400{color:var(--muted)}
+.adm-root .adm-sheet .cs-table .text-red-600{color:var(--ng)}
+.adm-root .adm-sheet .cs-table td span.block{font-size:12px;font-weight:500}
+
+/* Result tags (reference .pill.sm) */
+.adm-root .adm-sheet .cs-tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;text-transform:none;letter-spacing:.01em;line-height:1.45;font-family:inherit}
+.adm-root .adm-sheet .cs-tag.cs-ok{background:var(--ok-bg);color:var(--ok)}
+.adm-root .adm-sheet .cs-tag.cs-bad{background:var(--ng-bg);color:var(--ng)}
+.adm-root .adm-sheet .cs-tag.cs-cp{background:var(--accent-soft);color:var(--primary)}
+
+/* Photos */
+.adm-root .adm-sheet .cs-photos{padding:16px 20px;border-top:1px solid var(--line);background:var(--surface)}
+.adm-root .adm-sheet .cs-photos h4{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin:0 0 10px}
+.adm-root .adm-sheet .cs-photos>div>div{border-color:var(--line);border-radius:12px;box-shadow:none}
+
+/* Error (admin-additions .errmsg look) */
+.adm-root .adm-sheet .cs-err{background:var(--ng-bg);color:var(--ng);border:0;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;margin:12px 20px}
+
+/* Action bar: admins have no actions here, so it only shows when it holds a button */
+.adm-root .adm-sheet .cs-actions{padding:14px 20px;border-top:1px solid var(--line);background:var(--surface);font-size:14px}
+.adm-root .adm-sheet .cs-actions:not(:has(button)){display:none}
+
+/* Approval record (reference .sv-card + .vt) */
+.adm-root .adm-sheet .cs-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow)}
+.adm-root .adm-sheet .cs-h3{font-size:16px;font-weight:600;color:var(--ink);margin:0 0 4px}
+.adm-root .adm-sheet .cs-ledger table{font-size:14px}
+.adm-root .adm-sheet .cs-ledger thead tr{background:transparent;border-bottom:1px solid var(--line)}
+.adm-root .adm-sheet .cs-ledger th{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:11px 8px}
+.adm-root .adm-sheet .cs-ledger th:first-child,.adm-root .adm-sheet .cs-ledger td:first-child{padding-left:0}
+.adm-root .adm-sheet .cs-ledger td{font-size:14px;padding:11px 8px;color:var(--ink);border-bottom:1px solid var(--line)}
+.adm-root .adm-sheet .cs-ledger tbody tr:last-child td{border-bottom:0}
+.adm-root .adm-sheet .cs-ledger tbody tr:hover{background:transparent}
+.adm-root .adm-sheet .cs-ledger td .text-slate-400,.adm-root .adm-sheet .cs-ledger td.text-slate-500,.adm-root .adm-sheet .cs-ledger td.text-slate-600{color:var(--muted)}
+.adm-root .adm-sheet .cs-ledger td .text-red-600{color:var(--ng)}
+.adm-root .adm-sheet .cs-ledger td.font-mono{font-size:13px}
+.adm-root .adm-sheet .cs-dec{font-weight:600}
+.adm-root .adm-sheet .cs-dec.text-emerald-700{color:var(--ok)}
+.adm-root .adm-sheet .cs-dec.text-red-700{color:var(--ng)}
+.adm-root .adm-sheet .cs-dec.text-amber-700{color:var(--warn)}
+.adm-root .adm-sheet .cs-note{font-size:14px;color:var(--muted);font-style:normal;margin:0}
+
+/* Dialogs (reference .modal-bg / .modal) */
+.adm-root .adm-sheet .cs-overlay{background:rgba(15,20,26,.4);backdrop-filter:none;-webkit-backdrop-filter:none}
+.adm-root .adm-sheet .cs-dialog{max-width:560px;border:0;border-radius:20px;box-shadow:var(--shadow-lg);background:var(--surface);color:var(--ink);font-size:14px}
+.adm-root .adm-sheet .cs-dialog-h{padding:16px 20px;border-bottom:1px solid var(--line)}
+.adm-root .adm-sheet .cs-dialog-h h3{font-size:18px;font-weight:600;color:var(--ink);margin:0}
+.adm-root .adm-sheet .cs-dialog-h button{color:var(--muted);min-height:38px;min-width:38px;border-radius:10px;display:grid;place-items:center}
+.adm-root .adm-sheet .cs-dialog-h button:hover{background:var(--surface2);color:var(--ink)}
+.adm-root .adm-sheet .cs-dialog-b{padding:18px 20px}
+.adm-root .adm-sheet .cs-dialog-b label{color:var(--muted);font-size:13px;font-weight:600}
+.adm-root .adm-sheet .cs-dialog-b select,.adm-root .adm-sheet .cs-dialog-b textarea{min-height:42px;border:1px solid var(--line2);border-radius:10px;font-size:14px;background-color:var(--surface);color:var(--ink);margin:0}
+.adm-root .adm-sheet .cs-dialog-b textarea{min-height:80px;padding:10px}
+.adm-root .adm-sheet .cs-dialog-b textarea:focus,.adm-root .adm-sheet .cs-dialog-b select:focus{outline:2px solid var(--accent);outline-offset:1px;box-shadow:none}
+.adm-root .adm-sheet .cs-opt{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--surface);color:var(--ink)}
+.adm-root .adm-sheet .cs-opt:hover{border-color:var(--muted);background:var(--surface)}
+.adm-root .adm-sheet .cs-opt:has(input:checked){border-color:var(--primary);background:var(--accent-soft)}
+.adm-root .adm-sheet .cs-opt input{accent-color:var(--primary)}
+.adm-root .adm-sheet .cs-opt span{color:var(--ink);font-size:14px;font-weight:600}
+.adm-root .adm-sheet .cs-opt span.text-\[10px\]{color:var(--muted);font-size:12px;font-weight:400}
+.adm-root .adm-sheet .cs-dialog-f{border-top:1px solid var(--line);padding-top:14px;gap:8px}
+
+/* ---------------- One completed lot: its lot report (supervisor ReportScreen, read-only) ---------------- */
+/* "Checks changed by the supervisor" table (styled in supervisor-additions.css for the supervisor app) */
+.adm-root .chgtbl{width:100%}
+.adm-root .chgtbl td.ds{white-space:normal;min-width:220px}
+.adm-root .chgtbl td.ng{color:var(--ng);font-weight:700}
+.adm-root .chgtbl td.ok{color:var(--ok);font-weight:700}
+.adm-root .svbody>.opshell{height:100%}
+.adm-root .opshell>.pvwrap{overflow-y:auto}
+.adm-root .sv-ban{margin:12px 24px 0}
+/* Other lots: the lot bar above the checksheet */
+.adm-root .adm-lotview .lotbar{position:sticky;top:0;z-index:5}
+.adm-root .adm-lotview .adm-lotdetail{padding-top:16px}

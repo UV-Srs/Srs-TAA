@@ -271,3 +271,13 @@
   .sv-root .svlayout .actionbar .btn.big{min-width:0;white-space:normal;line-height:1.2;padding:0 8px}
   .sv-root .opshell>.pvwrap{overflow-x:hidden}
 }
+
+/* Dashboard scan bar (prototype scanBar(): .home-top.dashscan) sits under the greeting */
+.sv-root .dashscan{margin:0 0 6px}
+
+/* Supervisor uses a single typeface: Poppins everywhere, including the header, pop-ups, form controls
+   and anything marked .mono / font-mono. Scoped to .sv-font (the SupervisorApp root). */
+.sv-font,
+.sv-font *,
+.sv-font *::before,
+.sv-font *::after{font-family:"Poppins",system-ui,-apple-system,"Segoe UI",sans-serif!important}

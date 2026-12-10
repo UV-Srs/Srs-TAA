@@ -26,8 +26,14 @@ export interface DraftTemplate {
   vendor_name: string;
   customer_name: string;
   part_category: string;
-  /** How many items the supervisor spot checks per lot (kept as text while typing). */
+  /** Rules (kept as text while typing): measured spot checks the supervisor must do per lot. */
   spot_check_count: string;
+  /** Rules: standard parts per lot, pre-filled when a batch is created. */
+  lot_size: string;
+  /** Rules: sample parts measured for every supervisor dimension ('' = each dimension keeps its own count). */
+  samples_per_lot: string;
+  /** Rules: free-text frequency. */
+  frequency: string;
   items: DraftItem[];
 }
 
@@ -170,7 +176,18 @@ export function moveWithinSection(items: DraftItem[], uid: string, dir: -1 | 1):
   return copy;
 }
 
-export const SPOT_COUNT_MAX = 100;
+export const SPOT_COUNT_MAX = 50;
+export const LOT_SIZE_MAX = 5000;
+/** Frequency a template starts with (Rules), editable. */
+export const DEFAULT_FREQUENCY = 'Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10).';
+
+/** A whole number from min to max, or null when the text isn't one (empty text is null too). */
+export function parseWhole(v: string, min: number, max: number): number | null {
+  const t = String(v ?? '').trim();
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n >= min && n <= max ? n : null;
+}
 
 /** The spot-check count as a whole number from 1 to SPOT_COUNT_MAX, or null when it isn't one. */
 export function parseSpotCount(v: string): number | null {
@@ -183,7 +200,8 @@ export function parseSpotCount(v: string): number | null {
 export function blankTemplate(): DraftTemplate {
   return {
     sheet_id: '', document_title: '', part_no: '', part_name: '', model_name: '',
-    vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: '5', items: [],
+    vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: '3',
+    lot_size: '250', samples_per_lot: '', frequency: DEFAULT_FREQUENCY, items: [],
   };
 }
 
@@ -210,7 +228,10 @@ export function toDraft(s: SheetTemplate): DraftTemplate {
     vendor_name: s.vendor_name || '',
     customer_name: s.customer_name || '',
     part_category: s.part_category || 'MAIN PART',
-    spot_check_count: String(s.spot_check_count ?? 5),
+    spot_check_count: String(s.spot_check_count ?? 3),
+    lot_size: String(s.lot_size ?? 250),
+    samples_per_lot: s.samples_per_lot != null ? String(s.samples_per_lot) : '',
+    frequency: s.frequency || DEFAULT_FREQUENCY,
     items,
   };
 }
@@ -226,11 +247,21 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
     vendor_name: d.vendor_name.trim(),
     customer_name: d.customer_name.trim(),
     part_category: d.part_category,
-    spot_check_count: parseSpotCount(d.spot_check_count) ?? 5,
+    spot_check_count: parseSpotCount(d.spot_check_count) ?? 3,
+    lot_size: parseWhole(d.lot_size, 1, LOT_SIZE_MAX) ?? 250,
+    samples_per_lot: parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX),
+    frequency: d.frequency.trim() || null,
     control_items: d.items.map((it, idx) => {
       const { _uid, ...rest } = it;
+      // Rules: "samples measured per lot" sets the sample count of every supervisor dimension.
+      const samples = parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX);
+      const kind = detectKind(it);
+      const sample_columns = samples != null && sectionOf(it) === 'supervisor' && kind !== 'text' && kind !== 'other'
+        ? resizeColumns(it.sample_columns, kind, samples)
+        : it.sample_columns;
       return {
         ...rest,
+        sample_columns,
         serial_no: idx + 1,
         display_order: idx + 1,
         stage_name: it.stage_name.trim(),
@@ -273,6 +304,9 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
   if (!d.part_no.trim()) basic.part_no = 'Enter a part number.';
   if (!d.part_name.trim()) basic.part_name = 'Enter a part name.';
   if (parseSpotCount(d.spot_check_count) === null) basic.spot_check_count = `Enter a whole number from 1 to ${SPOT_COUNT_MAX}.`;
+  if (parseWhole(d.lot_size, 1, LOT_SIZE_MAX) === null) basic.lot_size = `Enter a whole number from 1 to ${LOT_SIZE_MAX}.`;
+  if (d.samples_per_lot.trim() && parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX) === null) basic.samples_per_lot = `Enter a whole number from ${SAMPLE_MIN} to ${SAMPLE_MAX}, or leave it empty.`;
+  if (d.frequency.length > 500) basic.frequency = 'Keep it under 500 characters.';
 
   if (d.items.length === 0) basic.control_items = 'Add at least one checklist item before saving.';
 
@@ -323,7 +357,7 @@ const ITEM_FIELD_TO_UI: Record<string, string> = {
   assigned_role: 'kind',
 };
 
-const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category', 'spot_check_count'];
+const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category', 'spot_check_count', 'lot_size', 'samples_per_lot', 'frequency'];
 
 /** "Value error, must not be empty" → "Must not be empty". */
 export const tidyMessage = (msg: string): string => {

@@ -1,0 +1,50 @@
+/* Admin Audit logs + Notifications pages: small additions to the reference classes (admin.css).
+ * Every rule is limited to .adm-root. */
+
+/* ---- Audit logs ---- */
+.adm-root .au-head .rowbtns{margin:0;flex:none;align-items:center}
+.adm-root .au-head .au-dl svg{flex:none}
+.adm-root .au-grid.three{grid-template-columns:minmax(260px,1fr) repeat(2,minmax(0,1fr))}
+.adm-root .au-scroll{overflow-x:auto}
+.adm-root .au-scroll .vt{margin-top:0}
+.adm-root .au-scroll.busy{opacity:.6}
+.adm-root .person small{display:block;font-size:12px;color:var(--muted)}
+.adm-root .au-det{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-root .au-empty{padding:22px;text-align:center}
+.adm-root .pager .pg{white-space:nowrap}
+@media (max-width:1240px){.adm-root .au-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.adm-root .au-grid.three .au-date{grid-column:auto}}
+@media (max-width:700px){.adm-root .au-grid.three{grid-template-columns:1fr}.adm-root .au-head{flex-wrap:wrap}.adm-root .pager{flex-wrap:wrap}}
+
+/* Event detail dialog (reference .modal) */
+.adm-root .au-dl2{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px 12px;margin:0;font-size:14px}
+.adm-root .au-dl2 dt{font-size:12px;color:var(--muted);padding-top:2px}
+.adm-root .au-dl2 dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.adm-root .au-dl2 .pill{margin-left:6px}
+.adm-root .au-json{margin:0;font-size:12px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.adm-root .modal .lbl2{margin:0}
+.adm-root .modal-h .mono{display:block;font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+
+/* ---- Notifications ---- */
+.adm-root .nt-tools{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}
+.adm-root .nt-tools .svfilt{margin:0}
+.adm-root .nt-tools .seg2{margin:0;width:220px}
+.adm-root .nlist{list-style:none;margin:0;padding:0}
+.adm-root .nlist .nitem{border-radius:0;padding:12px 16px;border-top:1px solid var(--line);align-items:flex-start}
+.adm-root .nlist li:first-child .nitem{border-top:0}
+.adm-root .nlist .nitem.unread{background:color-mix(in srgb,var(--accent-soft) 45%,var(--surface))}
+.adm-root .nlist .nitem.unread:hover{background:var(--accent-soft)}
+.adm-root .nlist .nitem i{margin-top:12px}
+.adm-root .nlist .nitem>span{flex:1;min-width:0}
+.adm-root .nlist .nitem:not(.unread)>span>span{color:var(--muted)}
+.adm-root .nsev{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none}
+.adm-root .nsev.critical{background:var(--ng-bg);color:var(--ng)}
+.adm-root .nsev.warn{background:var(--warn-bg);color:var(--warn)}
+.adm-root .nsev.info{background:var(--accent-soft);color:var(--primary)}
+.adm-root .nlist .nitem.unread>span>span.nmeta{font-weight:400}
+.adm-root .nmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:4px;font-size:12px;color:var(--muted)}
+.adm-root .nmeta .mono{color:var(--primary);font-weight:600}
+.adm-root .nt-empty{padding:56px 24px;text-align:center;color:var(--muted);font-size:14px}
+.adm-root .nt-empty svg{margin:0 auto 8px;opacity:.6}
+/* Date range uses the dd/mm/yyyy date boxes (admin/DateField.tsx): each box fills its half */
+.adm-root .au-date .dfield{flex:1;min-width:0}
+.adm-root .au-date .dfield-btn{width:100%;justify-content:space-between;min-height:46px}

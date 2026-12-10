@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv } from '../api';
-import type { AuditLogEntry, AuditLogFilters } from '../types';
-import { describeAction } from '../lib/auditLabels';
-import { RefreshCw, Search, ShieldCheck, X, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers, fetchBatches } from '../api';
+import type { AuditLogEntry, AuditLogFilters, User } from '../types';
+import { describeAction, categoryOf, CATEGORY_ORDER } from '../lib/auditLabels';
+import { DateField } from '../admin/DateField';
+import '../admin/audit.css';
+
+/** yyyy-mm-dd for a local date. */
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const PAGE_SIZE = 25;
 const ROLES: { id: string; label: string }[] = [
@@ -17,7 +21,7 @@ const fmtTime = fmtDateTimeIST;
 
 const rolePill = (role?: string | null) => {
   const r = (role || '').toLowerCase();
-  if (r === 'admin') return <span className="pill ok sm">Admin</span>;
+  if (r === 'admin') return <span className="pill neutral sm">Admin</span>;
   if (r === 'supervisor') return <span className="pill warn sm">Supervisor</span>;
   if (r === 'operator') return <span className="pill info sm">Operator</span>;
   return <span className="pill neutral sm">{role || 'System'}</span>;
@@ -53,10 +57,15 @@ export const AuditLogsView: React.FC = () => {
   const [debounced, setDebounced] = useState('');
   const [role, setRole] = useState('');
   const [action, setAction] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [userId, setUserId] = useState('');
+  // Date range (reference: From .. to). Default: the last 30 days up to today.
+  const [dateFrom, setDateFrom] = useState(() => isoDay(new Date(Date.now() - 29 * 864e5)));
+  const [dateTo, setDateTo] = useState(() => isoDay(new Date()));
+  const [users, setUsers] = useState<User[]>([]);
+  // Lot barcode for each lot id (the audit rows store the lot id).
+  const [lotCodes, setLotCodes] = useState<Record<number, string>>({});
 
-  const filters: AuditLogFilters = { q: debounced, role, action_type: action, date_from: dateFrom, date_to: dateTo };
+  const filters: AuditLogFilters = { q: debounced, role, action_type: action, user_id: userId, date_from: dateFrom, date_to: dateTo };
   const filterKey = JSON.stringify(filters);
   const lastKey = useRef(filterKey);
 
@@ -68,6 +77,10 @@ export const AuditLogsView: React.FC = () => {
 
   useEffect(() => {
     fetchAuditActions().then(setActions).catch(() => {});
+    fetchUsers().then((u) => setUsers([...u].sort((a, b) => a.full_name.localeCompare(b.full_name)))).catch(() => {});
+    fetchBatches()
+      .then((bs) => setLotCodes(Object.fromEntries(bs.map((b) => [b.batch_id, b.lot_number]))))
+      .catch(() => {});
   }, []);
 
   const load = async (p: number) => {
@@ -97,11 +110,17 @@ export const AuditLogsView: React.FC = () => {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(total, page * PAGE_SIZE);
-  const hasFilters = !!(debounced || role || action || dateFrom || dateTo);
+  // The date range is always set; "filters" are the search, role, user and action (reference auclear).
+  const hasFilters = !!(debounced || role || action || userId);
 
   const clearFilters = () => {
-    setSearch(''); setDebounced(''); setRole(''); setAction(''); setDateFrom(''); setDateTo('');
+    setSearch(''); setDebounced(''); setRole(''); setAction(''); setUserId('');
   };
+
+  // Action types grouped by kind, in the reference's order.
+  const actionGroups = CATEGORY_ORDER
+    .map((cat) => ({ cat, codes: actions.filter((a) => categoryOf(a) === cat) }))
+    .filter((g) => g.codes.length);
 
   const handleExport = async () => {
     try {
@@ -115,97 +134,96 @@ export const AuditLogsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      {/* ── Page header ───────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--line)]">
-        <div className="min-w-0">
-          <h2>Audit Trail</h2>
-          <p className="sub mt-0.5">Who signed in, changed or approved what, and when. History is kept even after a user is removed.</p>
+    <div className="sv-page">
+      {/* ── Page header (reference .au-head) ───────────────────────────────── */}
+      <div className="au-head">
+        <div>
+          <h2>Audit logs</h2>
+          <p className="sub">Every sign-in, inspection, decision, correction and user change, with who did it and when. Entries can’t be edited or deleted.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={handleExport} disabled={exporting || total === 0} className="btn sm disabled:opacity-50" title="Download the filtered trail as CSV">
-            <Download className="w-3.5 h-3.5" /><span>{exporting ? 'Exporting…' : 'Export CSV'}</span>
-          </button>
-          <button onClick={() => load(page)} className="btn sm" title="Refresh">
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+        <button type="button" className="btn au-dl" onClick={handleExport} disabled={exporting || total === 0} title="Download the filtered log (opens in Excel)">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          {exporting ? 'Preparing…' : 'Download Excel'}
+        </button>
+      </div>
+
+      {/* ── Filters (reference .au-filters) ────────────────────────────────── */}
+      <div className="au-filters">
+        <label className="au-search">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M16 16l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search barcode, user or details"
+            autoComplete="off"
+            aria-label="Search logs"
+          />
+        </label>
+        <div className="au-grid">
+          <div className="au-f au-date">
+            <span>Date range</span>
+            <div>
+              <DateField id="aufrom" label="From date" value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
+              <em>to</em>
+              <DateField id="auto" label="To date" value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
+            </div>
+          </div>
+          <label className="au-f">
+            <span>Role</span>
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              {ROLES.map((r) => <option key={r.id || 'all'} value={r.id}>{r.label}</option>)}
+            </select>
+          </label>
+          <label className="au-f">
+            <span>User</span>
+            <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+              <option value="">All users</option>
+              {users.map((u) => <option key={u.user_id} value={String(u.user_id)}>{u.full_name}</option>)}
+            </select>
+          </label>
+          <label className="au-f">
+            <span>Action</span>
+            <select value={action} onChange={(e) => setAction(e.target.value)}>
+              <option value="">All actions</option>
+              {actionGroups.map((g) => (
+                <optgroup key={g.cat} label={g.cat}>
+                  {g.codes.map((a) => <option key={a} value={a}>{describeAction(a).label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="au-foot">
+          <span className="sub">{total} {total === 1 ? 'entry' : 'entries'}{hasFilters ? ' match your filters' : ' in this date range'}</span>
+          {hasFilters && <button type="button" className="linkbtn" onClick={clearFilters}>Clear filters</button>}
         </div>
       </div>
 
+      {error && <div className="errmsg">{error}</div>}
+
+      {/* ── Table (reference .sv-card.flush > .vt.sv-table + .pager) ───────── */}
       <div className="sv-card flush">
-        {/* ── Filters ─────────────────────────────────────────────────────── */}
-        <div className="p-4 sm:p-5 border-b border-[var(--line)] space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, action, lot, sheet or address…"
-                className="w-full min-h-[44px] pl-10 pr-4 rounded-[12px] border border-[var(--line2)] bg-[var(--surface)] text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-              />
-            </div>
-
-            <select
-              value={action}
-              onChange={(e) => setAction(e.target.value)}
-              className="min-h-[44px] px-3 rounded-[12px] border border-[var(--line2)] bg-[var(--surface)] text-[14px] text-[var(--ink)] max-w-full"
-              aria-label="Filter by action"
-            >
-              <option value="">All actions</option>
-              {actions.map((a) => <option key={a} value={a}>{describeAction(a).label}</option>)}
-            </select>
-
-            <div className="flex items-center gap-2 px-3 min-h-[44px] bg-[var(--surface)] border border-[var(--line2)] rounded-[12px]">
-              <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setDateTo(e.target.value); }}
-                className="bg-transparent text-xs text-[var(--ink)] font-medium focus:outline-none cursor-pointer" title="Date" aria-label="Date" />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 p-1 bg-[var(--surface2)] rounded-full border border-[var(--line)] overflow-x-auto max-w-full">
-              {ROLES.map((r) => (
-                <button key={r.id || 'all'} type="button" onClick={() => setRole(r.id)} className={`stchip shrink-0 whitespace-nowrap ${role === r.id ? 'on' : ''}`}>
-                  {r.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2">
-              {hasFilters && (
-                <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--ng)]">
-                  <X className="w-3.5 h-3.5" /> Clear filters
-                </button>
-              )}
-              <span className="pill neutral sm font-semibold">{total} {total === 1 ? 'event' : 'events'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Table ───────────────────────────────────────────────────────── */}
-        {error && <div className="m-4 p-3 rounded-xl bg-[var(--ng-bg)] text-[var(--ng)] text-sm">{error}</div>}
-        <div className="overflow-x-auto">
-          {isLoading && items.length === 0 ? (
-            <div className="py-20 text-center">
-              <div className="w-6 h-6 border-2 border-[var(--line2)] border-t-[var(--primary)] rounded-full animate-spin mx-auto mb-2" />
-              <p className="text-xs text-[var(--muted)]">Loading audit trail…</p>
-            </div>
-          ) : (
-            <table className="vt" style={{ opacity: isLoading ? 0.6 : 1 }}>
+        {isLoading && items.length === 0 ? (
+          <div className="adm-loading"><div className="adm-spin" />Loading audit logs…</div>
+        ) : (
+          <div className={`au-scroll ${isLoading ? 'busy' : ''}`}>
+            <table className="vt sv-table">
               <thead>
                 <tr>
-                  <th className="w-40">When</th>
-                  <th className="w-48">Who</th>
-                  <th className="w-56">Action</th>
-                  <th className="w-44">Target</th>
+                  <th>Date and time</th>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>Action</th>
+                  <th>Lot barcode</th>
                   <th>Details</th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-12 text-center text-xs text-[var(--muted)]">
-                      {hasFilters ? 'No events match these filters.' : 'No audit trail events recorded yet.'}
+                    <td colSpan={6} className="sub au-empty">
+                      {hasFilters ? 'No log entries match these filters.' : 'No audit log entries recorded yet.'}
                     </td>
                   </tr>
                 ) : (
@@ -213,46 +231,38 @@ export const AuditLogsView: React.FC = () => {
                     const act = describeAction(l.action_type);
                     const who = actorOf(l);
                     return (
-                      <tr key={l.log_id} onClick={() => setSelected(l)} className="cursor-pointer hover:bg-[var(--surface2)]">
-                        <td className="text-xs text-[var(--muted)] whitespace-nowrap mono">{fmtTime(l.created_at)}</td>
+                      <tr key={l.log_id} className="click" onClick={() => setSelected(l)}>
+                        <td className="nowrap">{fmtTime(l.created_at)}</td>
                         <td>
-                          <div className="font-medium text-xs text-[var(--ink)]">{who.name}</div>
-                          <div className="flex items-center gap-1.5 mt-0.5">{rolePill(l.role)}{who.sub && <span className="text-[11px] text-[var(--muted)]">{who.sub}</span>}</div>
+                          <div className="person">
+                            <span className="av">{(who.name || '?').charAt(0).toUpperCase()}</span>
+                            <b>{who.name}</b>
+                          </div>
                         </td>
-                        <td><span className={`pill ${act.tone} sm font-semibold`}>{act.label}</span></td>
-                        <td>
-                          {l.sheet_id || l.batch_id ? (
-                            <div>
-                              {l.sheet_id && <div className="font-medium text-xs text-[var(--ink)] mono">{l.sheet_id}</div>}
-                              {l.batch_id && <div className="text-[11px] text-[var(--muted)] mono">Lot #{l.batch_id}</div>}
-                            </div>
-                          ) : <span className="text-[var(--muted)]">—</span>}
+                        <td>{rolePill(l.role)}</td>
+                        <td className="nowrap"><b>{act.label}</b><div className="sub">{categoryOf(l.action_type)}</div></td>
+                        <td className="mono nowrap">
+                          {l.batch_id
+                            ? (lotCodes[l.batch_id] || `Lot #${l.batch_id}`)
+                            : l.sheet_id
+                              ? <>{l.sheet_id}<div className="sub">Template</div></>
+                              : <span className="sub">—</span>}
                         </td>
-                        <td className="max-w-md text-xs text-[var(--muted)] truncate" title={summarise(l.details)}>{summarise(l.details)}</td>
+                        <td className="sub"><div className="au-det" title={summarise(l.details)}>{summarise(l.details)}</div></td>
                       </tr>
                     );
                   })
                 )}
               </tbody>
             </table>
-          )}
-        </div>
-
-        {/* ── Pager ───────────────────────────────────────────────────────── */}
-        <div className="p-3.5 bg-[var(--surface2)] border-t border-[var(--line)] text-xs text-[var(--muted)] flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-1 font-medium text-[var(--ink)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--ok)]" />
-            {from}–{to} of {total}
-          </span>
-          <div className="flex items-center gap-2">
-            <button type="button" className="btn sm disabled:opacity-50" disabled={page <= 1 || isLoading} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeft className="w-3.5 h-3.5" /><span>Previous</span>
-            </button>
-            <span>Page {page} of {pages}</span>
-            <button type="button" className="btn sm disabled:opacity-50" disabled={page >= pages || isLoading} onClick={() => setPage((p) => p + 1)}>
-              <span>Next</span><ChevronRight className="w-3.5 h-3.5" />
-            </button>
           </div>
+        )}
+
+        <div className="pager">
+          <span className="sub">{total ? `Showing ${from}–${to} of ${total}` : '0 entries'}</span>
+          <button type="button" className="btn" disabled={page <= 1 || isLoading} onClick={() => setPage((p) => p - 1)}>Previous</button>
+          <span className="sub pg">Page {page} of {pages}</span>
+          <button type="button" className="btn" disabled={page >= pages || isLoading} onClick={() => setPage((p) => p + 1)}>Next</button>
         </div>
       </div>
 
@@ -274,36 +284,41 @@ const AuditDetail: React.FC<{ log: AuditLogEntry; onClose: () => void }> = ({ lo
   const rows: [string, React.ReactNode][] = [
     ['Event ID', <span className="mono">#{log.log_id}</span>],
     ['When', fmtTime(log.created_at)],
-    ['Who', <>{who.name} {who.sub && <span className="text-[var(--muted)]">{who.sub}</span>} {rolePill(log.role)}</>],
+    ['Who', <>{who.name} {who.sub && <span className="sub">{who.sub}</span>} {rolePill(log.role)}</>],
     ['Sheet', log.sheet_id ? <span className="mono">{log.sheet_id}</span> : '—'],
     ['Lot', log.batch_id ? <span className="mono">#{log.batch_id}</span> : '—'],
     ['IP address', log.ip_address ? <span className="mono">{log.ip_address}</span> : '—'],
-    ['Browser', log.user_agent ? <span className="text-xs break-words">{log.user_agent}</span> : '—'],
+    ['Browser', log.user_agent ? <span className="sub" style={{ fontSize: 12 }}>{log.user_agent}</span> : '—'],
   ];
   const details = log.details && Object.keys(log.details).length ? log.details : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 no-print backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label="Audit event details">
-      <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b border-[var(--line)] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className={`pill ${act.tone} sm font-semibold`}>{act.label}</span>
-            <p className="text-[11px] text-[var(--muted)] mono mt-1 break-all">{log.action_type}</p>
+    <>
+      <div className="modal-bg no-print" onClick={onClose} />
+      <div className="modal no-print" role="dialog" aria-modal="true" aria-label="Audit event details">
+        <div className="modal-h">
+          <div>
+            <h3>{act.label}</h3>
+            <span className="mono">{log.action_type}</span>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-[var(--muted)] hover:text-[var(--ink)] rounded-lg" aria-label="Close"><X className="w-4 h-4" /></button>
+          <button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <dl className="px-5 py-4 grid grid-cols-[110px_1fr] gap-x-3 gap-y-2.5 text-sm">
-          {rows.map(([k, v]) => (<React.Fragment key={k}><dt className="text-[var(--muted)] text-xs pt-0.5">{k}</dt><dd className="text-[var(--ink)] min-w-0">{v}</dd></React.Fragment>))}
-        </dl>
-        <div className="px-5 pb-5">
-          <p className="text-xs font-semibold text-[var(--muted)] uppercase tracking-wide mb-1.5">Details</p>
+        <div className="modal-b">
+          <dl className="au-dl2">
+            {rows.map(([k, v]) => (<React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>))}
+          </dl>
+          <span className="lbl2">Details</span>
           {details ? (
-            <pre className="text-xs bg-[var(--surface2)] border border-[var(--line)] rounded-xl p-3 overflow-x-auto whitespace-pre-wrap break-words mono">{JSON.stringify(details, null, 2)}</pre>
+            <pre className="au-json mono">{JSON.stringify(details, null, 2)}</pre>
           ) : (
-            <p className="text-xs text-[var(--muted)]">No extra details were recorded.</p>
+            <p className="sub" style={{ margin: 0 }}>No extra details were recorded.</p>
           )}
         </div>
+        <div className="modal-f">
+          <span className="grow" />
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </div>
       </div>
-    </div>
+    </>
   );
 };

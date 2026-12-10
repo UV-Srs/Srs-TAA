@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Constraint, Index, Table, create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 from backend.app import migrations_check as mc
@@ -20,7 +20,7 @@ from backend.app.db_base import Base
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = make_url(os.environ["TAA_TEST_DATABASE_URL"])
 APP_TABLES = set(Base.metadata.tables)
-HEAD = "0009"  # the newest migration; bump this when a new one is added
+HEAD = "0010"  # the newest migration; bump this when a new one is added
 
 
 @pytest.fixture
@@ -366,6 +366,20 @@ def test_later_migration_upgrades_and_rolls_back_without_touching_data(scratch_d
 
 # ── 0004: audit history survives user removal, per-user notification reads ────────────────────────
 
+def _diff_table_name(diff):
+    """The table an Alembic compare entry is about (add_table, add_column, add_index, modify_*, ...)."""
+    obj = diff[1]
+    if isinstance(obj, Table):
+        return obj.name
+    if isinstance(obj, (Index, Constraint)):
+        return obj.table.name
+    return diff[2]  # column ops: (op, schema, table_name, ...)
+
+
+def _differences_in(engine, tables):
+    return [d for d in mc.schema_differences(engine) if _diff_table_name(d) in tables]
+
+
 def test_0004_keeps_existing_data_and_backfills(scratch_db, monkeypatch):
     url = scratch_db()
     run_alembic(monkeypatch, url, "upgrade", "0003")
@@ -378,7 +392,9 @@ def test_0004_keeps_existing_data_and_backfills(scratch_db, monkeypatch):
                        "('admin','was read',true),('admin','was unread',false),('operator','op read',true)"))
 
     run_alembic(monkeypatch, url, "upgrade", "0004")
-    assert mc.current_revision(engine) == "0004" and mc.schema_differences(engine) == []
+    assert mc.current_revision(engine) == "0004"
+    # The models also hold what later migrations add (0005+), so only the tables 0004 owns must match.
+    assert _differences_in(engine, {"audit_logs", "in_app_notifications", "notification_reads"}) == []
 
     with engine.connect() as c:
         # existing audit rows are kept and get the name copied from the user

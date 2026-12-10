@@ -152,7 +152,7 @@ export interface Workspace {
 }
 
 /** Used only when a lot arrives without its own spotLimit; each sheet sets the real number. */
-export const DEFAULT_SPOT_CHECKS = 5;
+export const DEFAULT_SPOT_CHECKS = 3;
 
 /** A Conditionally OK decision needs a reason of at least this many characters (same rule as the server). */
 export const MIN_REMARK_LEN = 10;

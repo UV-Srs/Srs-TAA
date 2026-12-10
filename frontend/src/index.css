@@ -94,6 +94,22 @@ h3 {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+/* Operator screens use a single typeface: Poppins everywhere, including the shared checksheet, modals,
+   form controls and anything marked .mono / font-mono. Scoped to .op-root so admin and supervisor are untouched. */
+.op-root,
+.op-root *,
+.op-root *::before,
+.op-root *::after {
+  font-family: 'Poppins', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+.op-root .mono,
+.op-root .font-mono {
+  font-variant-numeric: tabular-nums;
+}
+.op-root-contents {
+  display: contents;
+}
+
 /* LotSure Components */
 .sv-card {
   background-color: var(--surface);

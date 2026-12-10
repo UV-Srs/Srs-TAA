@@ -1,4 +1,5 @@
-"""The supervisor cannot save a lot without at least 3 spot checks, each with every measurement.
+"""The supervisor cannot save a lot without the sheet's number of spot checks (3 by default), each with every
+measurement. The number is set per template (Rules: spot checks per lot).
 
 Through the real routes on a throw-away in-memory SQLite database.
 
@@ -34,12 +35,13 @@ from backend.app.db_base import Base
 from backend.app.routes import supervisor_routes
 
 
-def build(pieces, with_dimension=True):
+def build(pieces, with_dimension=True, spots=None):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
     db = Session()
-    db.add(models.SheetTemplate(sheet_id="SH", document_title="T", qr_code_value="Q", barcode_value="B", part_no="P"))
+    extra = {} if spots is None else {"spot_check_count": spots}
+    db.add(models.SheetTemplate(sheet_id="SH", document_title="T", qr_code_value="Q", barcode_value="B", part_no="P", **extra))
     db.add(models.User(username="sup1", full_name="Sup One", password_hash=hash_password("x"), role="supervisor"))
     db.commit()
     db.add(models.TemplateControlItem(
@@ -166,4 +168,24 @@ def test_a_lot_without_dimensions_only_needs_three_marked_spot_checks():
         spot(client, hdr, col)
     assert sign(client, hdr).status_code == 422
     spot(client, hdr, "3")
+    assert sign(client, hdr).status_code == 200
+
+
+def test_the_templates_spot_check_number_decides_how_many_are_needed():
+    client, hdr, items, _ = build(6, spots=5)
+    for col in "1234":
+        spot(client, hdr, col)
+        reading(client, hdr, items, col)
+    r = sign(client, hdr)
+    assert r.status_code == 422 and "4 of 5" in r.json()["detail"], r.text
+    spot(client, hdr, "5")
+    reading(client, hdr, items, "5")
+    assert sign(client, hdr).status_code == 200
+
+
+def test_a_template_can_ask_for_a_single_spot_check():
+    client, hdr, items, _ = build(5, spots=1)
+    assert "0 of 1" in sign(client, hdr).json()["detail"]
+    spot(client, hdr, "2")
+    reading(client, hdr, items, "2")
     assert sign(client, hdr).status_code == 200
