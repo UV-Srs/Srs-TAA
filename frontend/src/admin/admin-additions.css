@@ -102,7 +102,6 @@
    Phones (700px and below), admin screens. Same approach as the supervisor phone layout:
    a slim icon rail, tighter page padding, stacked header rows, one-column Templates page.
    ===================================================================================== */
-.adm-root .tp-back{display:none}
 /* Template save bar bleeds exactly to the editor padding (26px), so it never sticks out */
 .adm-root .tp-ed>.actionbar{margin-left:-26px;margin-right:-26px;padding-left:26px;padding-right:26px}
 @media (max-width:700px){
@@ -130,9 +129,6 @@
   .adm-root .typebox input{min-width:0;padding:0 10px}
   /* Templates: list or editor, one at a time */
   .adm-root .tp-wrap{grid-template-columns:minmax(0,1fr)}
-  .adm-root .tp-wrap.ph-list>.tp-right{display:none}
-  .adm-root .tp-wrap.ph-edit>.tp-list{display:none}
-  .adm-root .tp-back{display:inline-flex;align-items:center;min-height:40px;margin:0 0 6px;font-weight:600;color:var(--primary)}
   .adm-root .tp-wrap .tp-ed{padding:14px 12px 0}
   .adm-root .tp-wrap .tp-ed .tp-head h2{font-size:22px;overflow-wrap:anywhere}
   .adm-root .tp-wrap .tp-pd,.adm-root .tp-wrap .tp-grid2,.adm-root .tp-wrap .tp-grid3,.adm-root .tp-wrap .tp-grid4,.adm-root .tp-wrap .tp-ed .tp-rules,.adm-root .tp-wrap .tp-ed .tp-rules.four{grid-template-columns:minmax(0,1fr)}
@@ -154,3 +150,18 @@
   .adm-root .tp-wrap .tp-ed .actionbar .btn.big{flex:1 1 160px}
 }
 .adm-root .tp-right{overflow-x:hidden}
+
+/* Templates: the table of all templates (.tp-listpage), and one template's sheet on its own
+ * (.tp-wrap.tp-single, no side list) with an "All templates" link back to the table. */
+.adm-root .tp-listpage .sv-hello .sub{margin:4px 0 0}
+.adm-root .tp-listpage .sv-hello .btn{min-height:44px}
+.adm-root .tp-listpage .sv-tools .search{flex:1;min-width:200px}
+.adm-root .tp-listpage tr.click{cursor:pointer}
+.adm-root .tp-wrap.tp-single{grid-template-columns:minmax(0,1fr)}
+.adm-root .tp-wrap.tp-single .tp-back{display:inline-flex;align-items:center;min-height:36px;margin:14px 26px 0;font-weight:600;color:var(--primary);text-decoration:none}
+.adm-root .tp-wrap.tp-single .tp-back+.tp-ed{padding-top:8px}
+@media (max-width:700px){.adm-root .tp-wrap.tp-single .tp-back{margin:10px 12px 0}}
+
+/* Page-title buttons (Download Excel / Download CSV / + Add User / + New Lot) on Team, Lots and Audit logs:
+   same height, icon size (16px) and icon-to-text gap everywhere. */
+.adm-root .sv-hello .rowbtns .btn,.adm-root .au-head .au-dl{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}

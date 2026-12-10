@@ -80,7 +80,7 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSheetId) { setErrorMsg('Please select an inspection sheet template.'); return; }
-    if (!lotNumber.trim()) { setErrorMsg('Please enter a lot or batch number.'); return; }
+    if (!lotNumber.trim()) { setErrorMsg('Please enter a lot / barcode number. It can’t be only spaces.'); return; }
 
     try {
       setIsSubmitting(true);
@@ -126,7 +126,7 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({
               <span className="lblrow">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <Barcode className="w-4 h-4" />
-                  Lot / batch number
+                  Lot / Barcode Number
                 </span>
                 {initialCode && <span className="scanned">Scanned</span>}
               </span>
@@ -202,7 +202,7 @@ export const CreateBatchModal: React.FC<CreateBatchModalProps> = ({
             <button
               type="submit"
               className="btn primary"
-              disabled={isSubmitting || !lotNumber || !selectedSheetId}
+              disabled={isSubmitting || !lotNumber.trim() || !selectedSheetId}
             >
               <CheckCircle2 className="w-4 h-4" />
               {isSubmitting ? 'Creating…' : 'Create lot'}

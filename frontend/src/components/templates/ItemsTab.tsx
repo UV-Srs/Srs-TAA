@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ChevronDown, Trash2 } from 'lucide-react';
 import {
   CHILD_STAGE_PREFIX, PRODUCT_STAGE, KIND_INFO, KINDS_BY_SECTION, detectKind, isChildStage, kindLabel, sectionOf,
   type CheckKind, type DraftItem, type FieldErrors, type Section,
@@ -18,6 +19,36 @@ interface ItemsTabProps {
   onRequestDelete: (uid: string) => void;
   onLoadStandard?: () => void;
 }
+
+const METHODS = ['Visual', 'Block testing or air blow', 'Profile gauge', 'Leak test machine'];
+
+/**
+ * Method box: type any method, or pick one from the list. The list always shows every method (a browser
+ * datalist only offers the ones matching what is already typed, so a filled box showed just one).
+ */
+const MethodInput: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="ti-combo">
+      <input className="ti" placeholder="Method" aria-label="Method" value={value} autoComplete="off"
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
+        onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') setOpen(false); }} />
+      <button type="button" className="ti-combo-btn" tabIndex={-1} aria-label="Show methods"
+        onMouseDown={(e) => { e.preventDefault(); setOpen((o) => !o); }}>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <ul className="ti-combo-list" role="listbox" aria-label="Methods">
+          {METHODS.map((m) => (
+            <li key={m} role="option" aria-selected={m === value} className={m === value ? 'on' : ''}
+              onMouseDown={(e) => { e.preventDefault(); onChange(m); setOpen(false); }}>{m}</li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+};
 
 const num = (v: string): number | null => (v.trim() === '' || isNaN(+v) ? null : +v);
 
@@ -76,8 +107,8 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
       </>
     );
     const del = (
-      <button type="button" className="tr-x" onClick={() => onRequestDelete(x._uid)} aria-label={`Remove ${x.control_item_name || 'row'}`}>
-        ✕
+      <button type="button" className="tr-x" onClick={() => onRequestDelete(x._uid)} aria-label={`Delete ${x.control_item_name || 'row'}`} title="Delete">
+        <Trash2 size={16} aria-hidden="true" />
       </button>
     );
     const name = (
@@ -97,8 +128,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
             {name}
             <input className="ti td" placeholder="Description, as on the checksheet" aria-label="Description" value={x.specification_content}
               onChange={(e) => onChange(x._uid, { specification_content: e.target.value })} />
-            <input className="ti" placeholder="Method" aria-label="Method" list="tpl-methods" value={x.application_method || ''}
-              onChange={(e) => onChange(x._uid, { application_method: e.target.value })} />
+            <MethodInput value={x.application_method || ''} onChange={(v) => onChange(x._uid, { application_method: v })} />
             {typeSel}
             {del}
           </div>
@@ -139,10 +169,6 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
           </button>
         )}
       </div>
-
-      <datalist id="tpl-methods">
-        {['Visual', 'Block testing or air blow', 'Profile gauge', 'Leak test machine'].map((m) => <option key={m} value={m} />)}
-      </datalist>
 
       <div className={`tt ${section === 'operator' ? 'op' : 'sv'}`}>
         {section === 'operator' && (

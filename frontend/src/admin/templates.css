@@ -110,3 +110,23 @@
 @supports not (grid-template-rows:subgrid){.adm-root .tp-rules.four .rule .rl{min-height:2.6em;display:flex;align-items:flex-end}}
 @media (max-width:1100px){.adm-root .tp-ed .tp-rules.four{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none}.adm-root .tp-rules.four .rule{grid-row:auto;grid-template-rows:auto}}
 .adm-root .tp-list .tp-pager{padding:10px 0 0;gap:6px;justify-content:space-between}.adm-root .tp-list .tp-pager>.sub:first-child{flex-basis:100%;margin:0}.adm-root .tp-list .tp-pager .btn{min-height:36px;padding:0 12px;font-size:13px}
+/* Method box with its own list of every method (components/templates/ItemsTab.tsx MethodInput) */
+.adm-root .ti-combo{position:relative;display:block;min-width:0}
+.adm-root .ti-combo>.ti{padding-right:32px}
+.adm-root .ti-combo-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;border:0;background:none;color:var(--muted);cursor:pointer}
+.adm-root .ti-combo-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);min-width:200px;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.adm-root .ti-combo-list li{padding:9px 10px;border-radius:7px;font-size:14px;cursor:pointer;white-space:nowrap}
+.adm-root .ti-combo-list li:hover{background:var(--surface2)}
+.adm-root .ti-combo-list li.on{font-weight:600;color:var(--primary)}
+/* Let the method list show past the table's edge; the first and last rows keep the rounded corners instead */
+.adm-root .tt{overflow:visible}
+.adm-root .tt>:first-child{border-top-left-radius:13px;border-top-right-radius:13px}
+.adm-root .tt>:last-child{border-bottom-left-radius:13px;border-bottom-right-radius:13px}
+/* Confirm dialogs (discard changes, delete row) are short messages: a compact box */
+.adm-root .modal.cd-modal{width:min(420px,calc(100vw - 32px));border-radius:16px}
+.adm-root .modal.cd-modal .modal-h{padding:14px 18px}
+.adm-root .modal.cd-modal .modal-h h3{font-size:16px}
+.adm-root .modal.cd-modal .modal-b{padding:14px 18px}
+.adm-root .modal.cd-modal .modal-f{padding:12px 18px}
+.adm-root .modal.cd-modal .modal-f .btn{min-height:40px;padding:0 16px;font-size:14px}
+.adm-root .modal.cd-modal .cd-ico{width:32px;height:32px}

@@ -8,7 +8,7 @@ import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
 import { Plus, ExternalLink, AlertCircle, Download } from 'lucide-react';
 import { CameraScanModal } from '../supervisor/components/CameraScanModal';
-import { decodeImageFile } from '../lib/barcodeDecode';
+import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
 import { doneN, itemById, lotTs, spotsOf, stats } from '../supervisor/logic/rules';
 import { shortName, waitTxt } from '../supervisor/logic/format';
@@ -473,15 +473,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="sv-page dzpage" ref={rootRef}>
       {/* ── Title + period (reference sv-hello + admPeriodBar) ── */}
       <div className="sv-hello">
-        <h2>Team overview</h2>
+        <div>
+          <h2>Team Overview</h2>
+          {/* Today's date, e.g. "9 Dec, 2026" */}
+          <p className="sub dz-today">{(() => { const d = new Date(); return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}, ${d.getFullYear()}`; })()}</p>
+        </div>
         <div className="drange">
           <label htmlFor="afrom" className="sub">From</label>
           <DateField id="afrom" label="From date" value={from} max={to || undefined} onChange={setFrom} />
           <label htmlFor="ato" className="sub">to</label>
           <DateField id="ato" label="To date" value={to} min={from || undefined} onChange={setTo} />
-          {hasRange
-            ? <button type="button" className="linkbtn" onClick={() => { setFrom(''); setTo(''); }}>Clear</button>
-            : <span className="sub">Showing today</span>}
+          {hasRange && <button type="button" className="linkbtn" onClick={() => { setFrom(''); setTo(''); }}>Clear</button>}
         </div>
       </div>
 
@@ -494,7 +496,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ── Scan card (reference scanBar) ── */}
       <div className="home-top dashscan">
-        <button type="button" className="scancard" onClick={() => { setScanErr(''); setCamOpen(true); }} aria-label="Scan a barcode with the camera">
+        <button type="button" className="scancard" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} aria-label="Scan a barcode with the camera">
           <span className="beam" aria-hidden="true"><span /></span>
           <span>
             <span className="ready"><i />Ready to scan</span>
@@ -517,7 +519,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </form>
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="dz-scanacts">
-            <button type="button" className="btn primary" onClick={() => { setScanErr(''); setCamOpen(true); }} disabled={scanBusy}>Scan with camera</button>
+            <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
             <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
           </div>
           <input
@@ -702,7 +704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* ── Lots (existing admin functions: new batch, print label, PDF report) ── */}
       <section className="dz-card dz-lots">
         <div className="dz-h">
-          <h3>Lots</h3>
+          <h3>Lots <span className="dz-count">{allLots.length} total</span></h3>
           <button
             type="button"
             onClick={() => {
@@ -827,11 +829,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         <Pager page={lotsPg.page} pages={lotsPg.pages} total={lotsPg.total} from={lotsPg.from} to={lotsPg.to} onPage={lotsPg.setPage} />
-
-        <div className="lotfoot">
-          <span>Tap a row to open its checksheet.</span>
-          {allLots.length > 0 && <span>{allLots.length} total {allLots.length === 1 ? 'lot' : 'lots'}</span>}
-        </div>
       </section>
 
       {/* ── New lot modal ── */}

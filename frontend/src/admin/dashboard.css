@@ -13,7 +13,8 @@
 .adm-root .dz-legend li.pick>button small{display:block;font-size:12px;color:var(--muted);font-weight:400}
 .adm-root .dz-legend li.pick>button em{font-style:normal;color:var(--muted);font-size:12px;text-align:right}
 /* Lots table card */
-.adm-root .dz-lots{padding:0;overflow:hidden}
+/* .dz-card.dz-lots: must beat .adm-root .dz-card{padding:16px 18px} in admin.css, which loads later */
+.adm-root .dz-card.dz-lots{padding:0;overflow:hidden}
 .adm-root .dz-lots .dz-h{padding:16px 18px 0}
 .adm-root .dz-lots .sv-tools{padding:0 18px;margin-bottom:12px}
 .adm-root .dz-lots .sv-tools .search{flex:1;min-width:200px;border-radius:12px;padding:0 14px;font-size:15px;color:var(--ink)}
@@ -62,3 +63,6 @@
 .adm-root .dz-lots .sv-table td .mono{overflow-wrap:anywhere;word-break:break-word}
 .adm-root .dz-lots .sv-table td:nth-child(-n+2){min-width:110px}
 .adm-root .dz-lots .acts .ibtn+.ibtn{margin-left:2px}
+/* Title date ("9 Dec, 2026") and the lot count beside "Lots", both smaller than their heading */
+.adm-root .sv-hello .dz-today{font-size:14px;margin:2px 0 0}
+.adm-root .dz-lots .dz-h h3 .dz-count{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px}

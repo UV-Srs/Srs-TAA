@@ -6,7 +6,7 @@ import { lotTs } from '../supervisor/logic/rules';
 import { protoTime, shortName, shortTime } from '../supervisor/logic/format';
 import '../admin/lots.css';
 import { Pager, usePagination } from '../components/Pager';
-import { Plus } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 
 /**
  * Admin Lots page, as the reference design's admLots(): every lot in one table with search
@@ -86,7 +86,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
             onClick={(e) => handleReportDownloadClick(e, downloadCsvReport)}
             className="btn"
           >
-            Download CSV
+            <Download className="w-4 h-4" /> Download CSV
           </a>
           {onNewLot && (
             <button type="button" className="btn primary" onClick={onNewLot}>
@@ -169,7 +169,6 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
         </table>
         <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
       </div>
-      <p className="sub" style={{ marginTop: 8 }}>Tap a lot to open its checksheet and report.</p>
     </div>
   );
 };

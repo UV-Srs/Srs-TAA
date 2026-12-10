@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import '../admin/team.css';
 import { User, UserRole } from '../types';
 import { apiRequest, fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
-import { CheckCircle2, AlertCircle, X, Pencil, Trash2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, Pencil, Trash2, Download, Plus } from 'lucide-react';
 import type { Lot, Workspace } from '../supervisor/data/types';
 import { doneN, stats } from '../supervisor/logic/rules';
 import { Pager, usePagination } from '../components/Pager';
@@ -274,9 +274,9 @@ export const AdminUserManagement: React.FC = () => {
       <div className="sv-hello">
         <h2>Team</h2>
         <div className="rowbtns">
-          <button type="button" className="btn" onClick={handleDownloadExcel}>Download Excel</button>
+          <button type="button" className="btn" onClick={handleDownloadExcel}><Download className="w-4 h-4" /> Download Excel</button>
           {!isFormOpen && (
-            <button type="button" className="btn primary" onClick={handleOpenAdd}>Add user</button>
+            <button type="button" className="btn primary" onClick={handleOpenAdd}><Plus className="w-4 h-4" /> Add User</button>
           )}
         </div>
       </div>
@@ -427,7 +427,7 @@ export const AdminUserManagement: React.FC = () => {
         <Pager page={supPg.page} pages={supPg.pages} total={supPg.total} from={supPg.from} to={supPg.to} onPage={supPg.setPage} />
       </div>
 
-      {/* Admins: not in the reference (it has one fixed admin), kept so admin accounts can still be managed */}
+      {/* Admins: listed for reference only; admin accounts cannot be edited or deleted here */}
       <div className="sv-label">Admins</div>
       <div className="sv-card flush">
         <table className="vt sv-table ctable">
@@ -435,14 +435,15 @@ export const AdminUserManagement: React.FC = () => {
             <tr>
               <th>Name</th>
               <th>Status</th>
-              <th className="acts">Action</th>
             </tr>
           </thead>
           <tbody>
             {admPg.pageItems.map((u) => (
               <tr key={u.user_id}>
                 {personCell(u)}
-                {renderActs(u, { lastAdmin: admins.length <= 1 })}
+                <td data-label="Status">
+                  <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
+                </td>
               </tr>
             ))}
           </tbody>

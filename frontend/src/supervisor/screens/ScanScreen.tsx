@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { decodeImageFile } from '../../lib/barcodeDecode';
+import { decodeImageFile, liveCameraAvailable } from '../../lib/barcodeDecode';
 import { CameraScanModal } from '../components/CameraScanModal';
 import { useHidWedge } from '../hooks/useHidWedge';
 
@@ -38,6 +38,14 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
   // TAA device / handheld scanner typing while no field has focus.
   useHidWedge((code) => void scan(code), !cameraOpen && !scanBusy);
 
+  // "Scan with camera": the live scanner where the browser allows it (HTTPS / localhost). On a plain http://
+  // link it can't, so open the device's camera app for a photo instead (same click, so the picker opens).
+  const openCamera = () => {
+    setScanErr('');
+    if (liveCameraAvailable()) setCameraOpen(true);
+    else nativeRef.current?.click();
+  };
+
   // Prototype handleBarcodeUpload
   const handleBarcodeUpload = async (file: File) => {
     setScanBusy(true);
@@ -54,7 +62,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
   return (
     <>
       <div className="home-top dashscan">
-        <button className="scancard" onClick={() => setCameraOpen(true)} aria-label="Scan a lot barcode">
+        <button className="scancard" onClick={openCamera} aria-label="Scan a lot barcode">
           <span className="beam" aria-hidden="true"><span></span></span>
           <span>
             <span className="ready"><i></i>Ready to scan</span>
@@ -84,7 +92,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
           </div>
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="sv-scanacts">
-            <button className="btn primary" onClick={() => setCameraOpen(true)} disabled={scanBusy}>Scan with camera</button>
+            <button className="btn primary" onClick={openCamera} disabled={scanBusy}>Scan with camera</button>
             <button className="btn" onClick={() => nativeRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
           </div>
           <input

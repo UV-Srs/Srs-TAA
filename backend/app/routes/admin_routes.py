@@ -420,11 +420,21 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
 
 # --- Batches & Progress Dashboard (FR-013, FR-049, FR-050) ---
 
+def _lot_code(value: Optional[str]) -> str:
+    """The lot / barcode number, trimmed. Blank or spaces only is refused (422, plain message for the form)."""
+    code = (value or "").strip()
+    if not code:
+        raise HTTPException(status_code=422, detail="Enter a lot / barcode number. It can't be blank or only spaces.")
+    if len(code) > 100:
+        raise HTTPException(status_code=422, detail="The lot / barcode number must be 100 characters or fewer.")
+    return code
+
 @router.post("/batches", response_model=InspectionBatchResponse)
 def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
+    payload.lot_number = _lot_code(payload.lot_number)
 
     batch = InspectionBatch(
         sheet_id=payload.sheet_id,
@@ -470,6 +480,7 @@ def quick_register_batch(
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
+    payload.code = _lot_code(payload.code)
 
     batch = InspectionBatch(
         sheet_id=payload.sheet_id,

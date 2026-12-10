@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Download } from 'lucide-react';
 import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers, fetchBatches } from '../api';
 import type { AuditLogEntry, AuditLogFilters, User } from '../types';
 import { describeAction, categoryOf, CATEGORY_ORDER } from '../lib/auditLabels';
@@ -142,7 +143,7 @@ export const AuditLogsView: React.FC = () => {
           <p className="sub">Every sign-in, inspection, decision, correction and user change, with who did it and when. Entries can’t be edited or deleted.</p>
         </div>
         <button type="button" className="btn au-dl" onClick={handleExport} disabled={exporting || total === 0} title="Download the filtered log (opens in Excel)">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <Download className="w-4 h-4" aria-hidden="true" />
           {exporting ? 'Preparing…' : 'Download Excel'}
         </button>
       </div>

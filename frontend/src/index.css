@@ -412,28 +412,11 @@ h3 {
 .sv-root .svshell.compact .svnav2 .nv-quota .nvq-l { display: none; }
 .sv-root .svshell.compact .svnav2 .nv-quota b { font-size: 13px; }
 
-/* Phones and portrait tablets: tables marked .ctable become a stacked list. Each row is a block; the .ct-h cell is
-   its title and every other cell shows its column name (data-label) followed by the value, all left-aligned. */
+/* Phones and tablets (900px and below): tables marked .ctable keep their columns and scroll sideways inside their
+   card instead of squeezing; long text may still wrap within a cell. */
 @media (max-width: 900px) {
-  table.ctable, table.ctable > tbody { display: block; width: 100%; }
-  table.ctable > thead { display: none; }
-  table.ctable > tbody > tr { display: block; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  table.ctable > tbody > tr:last-child { border-bottom: 0; }
-  table.ctable > tbody > tr > td { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding: 3px 0 !important; border: 0 !important; text-align: left !important; white-space: normal !important; min-width: 0 !important; background: transparent !important; }
-  table.ctable > tbody > tr > td > * { grid-column: 2; justify-self: start; min-width: 0; overflow-wrap: anywhere; }
-  table.ctable > tbody > tr > td[data-label]::before { content: attr(data-label); grid-column: 1; grid-row: 1 / span 6; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); text-align: left; }
-  table.ctable > tbody > tr > td.ct-h { display: block; text-align: left !important; padding: 0 0 6px !important; overflow-wrap: anywhere; }
-  table.ctable > tbody > tr > td.acts { display: flex; justify-content: flex-start; gap: 4px; padding-top: 8px !important; }
-  table.ctable > tbody > tr > td[colspan] { display: block; text-align: left !important; padding: 18px 0 !important; }
-  table.ctable .au-det { max-width: none; white-space: normal; }
-  table.ctable .dz-mini { display: none; }
-  /* The scroll boxes around these tables no longer need to scroll sideways */
-  .sv-card.flush:has(> table.ctable), .tbl:has(> table.ctable), .sv-card:has(> table.ctable), .au-scroll:has(> table.ctable) { overflow-x: visible !important; }
-}
-/* Portrait tablets: the labelled cells sit in columns so the wider screen is used */
-@media (min-width: 701px) and (max-width: 900px) {
-  table.ctable > tbody > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: 28px; row-gap: 2px; }
-  table.ctable > tbody > tr > td.ct-h, table.ctable > tbody > tr > td.acts, table.ctable > tbody > tr > td[colspan] { grid-column: 1 / -1; }
+  table.ctable { min-width: 720px; }
+  .sv-card:has(> table.ctable), .tbl:has(> table.ctable), .au-scroll:has(> table.ctable), .dz-card:has(> table.ctable) { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
 }
 @media (max-width: 700px) {
   .pager { padding: 10px 14px; gap: 8px; }

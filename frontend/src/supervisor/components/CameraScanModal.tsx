@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { decodeCanvas } from '../../lib/barcodeDecode';
+import { cameraErrorMessage, decodeCanvas } from '../../lib/barcodeDecode';
 
 interface CameraScanModalProps {
   onDetected: (code: string) => void;
@@ -9,8 +9,6 @@ interface CameraScanModalProps {
 }
 
 const SCAN_INTERVAL_MS = 450;
-const UNAVAILABLE =
-  'The live camera isn’t available here (camera access is blocked or not allowed). Use Take photo and scan instead.';
 
 /** Live camera barcode scanner (prototype openCamera / tryFrame / closeCamera). */
 export const CameraScanModal: React.FC<CameraScanModalProps> = ({ onDetected, onUnavailable, onClose }) => {
@@ -31,15 +29,22 @@ export const CameraScanModal: React.FC<CameraScanModalProps> = ({ onDetected, on
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        onUnavailable('The live camera isn’t available on this device. Use Take photo and scan instead.');
+      if (!navigator.mediaDevices?.getUserMedia || window.isSecureContext === false) {
+        onUnavailable(cameraErrorMessage());
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+        } catch (first: any) {
+          // A denied permission won't change; no rear camera or an unsupported size might (e.g. a PC webcam).
+          if (first?.name === 'NotAllowedError' || first?.name === 'SecurityError') throw first;
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -50,8 +55,9 @@ export const CameraScanModal: React.FC<CameraScanModalProps> = ({ onDetected, on
           video.srcObject = stream;
           await video.play().catch(() => undefined);
         }
-      } catch {
-        if (!cancelled) onUnavailable(UNAVAILABLE);
+      } catch (error) {
+        console.error('Camera access error:', error);
+        if (!cancelled) onUnavailable(cameraErrorMessage(error));
       }
     })();
     return () => {

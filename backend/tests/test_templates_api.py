@@ -377,3 +377,22 @@ def test_rules_are_saved_and_updated(client, admin, make_sheet):
 def test_rules_out_of_range_are_refused(client, admin, field, value):
     r = client.post("/api/admin/sheets", json=sheet_body([row("Surface")], **{field: value}), headers=admin)
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.parametrize("code", ["", " ", "     ", "\t \n"])
+def test_lot_number_cannot_be_blank_or_only_spaces(client, admin, make_sheet, code):
+    sheet = make_sheet([row("Visual")])
+    r = client.post("/api/admin/batches", json={"sheet_id": sheet["sheet_id"], "lot_number": code, "lot_quantity": 3},
+                    headers=admin)
+    assert r.status_code == 422 and "blank" in r.json()["detail"], r.text
+    r = client.post("/api/admin/batches/quick-register", headers=admin,
+                    json={"code": code, "sheet_id": sheet["sheet_id"], "product_name": "P", "line_name": "L1",
+                          "lot_quantity": 3})
+    assert r.status_code == 422 and "blank" in r.json()["detail"], r.text
+
+
+def test_lot_number_is_trimmed(client, admin, make_sheet):
+    sheet = make_sheet([row("Visual")])
+    r = client.post("/api/admin/batches", json={"sheet_id": sheet["sheet_id"], "lot_number": "  LOT-77  ",
+                                                "lot_quantity": 3}, headers=admin)
+    assert r.status_code == 200 and r.json()["lot_number"] == "LOT-77", r.text
