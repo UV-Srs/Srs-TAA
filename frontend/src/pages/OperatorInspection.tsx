@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { clearanceLabel } from '../lib/terms';
 import { fmtDateIST } from '../lib/time';
 import { ArrowLeft, Check, X, Loader2, Lock } from 'lucide-react';
 import './operatorInspection.css';
@@ -38,9 +39,9 @@ const CLEARANCE_SEGREGATED = 'Cleared, NG items segregated';
 const CLEARANCE_HOLD = 'Not cleared, hold the lot';
 type Clearance = typeof CLEARANCE_CLEARED | typeof CLEARANCE_SEGREGATED | typeof CLEARANCE_HOLD;
 const CLEARANCE_OPTIONS: { value: Clearance; desc: string }[] = [
-  { value: CLEARANCE_CLEARED, desc: 'All items passed the checks.' },
-  { value: CLEARANCE_SEGREGATED, desc: 'Bad items are tagged and kept aside.' },
-  { value: CLEARANCE_HOLD, desc: 'A repeating problem or too many bad items.' },
+  { value: CLEARANCE_CLEARED, desc: 'All part items passed the checks.' },
+  { value: CLEARANCE_SEGREGATED, desc: 'Bad part items are tagged and kept aside.' },
+  { value: CLEARANCE_HOLD, desc: 'A repeating problem or too many bad part items.' },
 ];
 
 const isFailValue = (v?: string | null) => !!v && ['fail', 'false', '0'].includes(String(v).trim().toLowerCase());
@@ -311,13 +312,13 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
     setIsSaving(true);
     try {
       if (!(await commitPiece(current))) return;
-      setMsg(`Item ${current} saved as ${currentProblems ? 'bad' : 'good'}.`);
+      setMsg(`Part item ${current} saved as ${currentProblems ? 'bad' : 'good'}.`);
       const after = pieceStates.map((s, i) => (i === current - 1 ? 'done' : s));
       const nextOpen = after.findIndex((s) => s === 'unchecked') + 1;
       if (nextOpen === 0) goTo('finish');
       else goTo(current < pieceCount ? current + 1 : nextOpen);
     } catch (err: any) {
-      setMsg(`!Could not save item ${current}: ${err?.message || 'unknown error'}`);
+      setMsg(`!Could not save part item ${current}: ${err?.message || 'unknown error'}`);
     } finally {
       setIsSaving(false);
     }
@@ -326,7 +327,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
   const handleJump = (n: number) => leaveTo(n);
   const handleJumpInput = () => {
     const n = parseInt(jumpText, 10);
-    if (!(n >= 1 && n <= pieceCount)) { setMsg(`!Enter an item number from 1 to ${pieceCount}.`); return; }
+    if (!(n >= 1 && n <= pieceCount)) { setMsg(`!Enter a part item number from 1 to ${pieceCount}.`); return; }
     setJumpText('');
     handleJump(n);
   };
@@ -400,7 +401,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
           .map(({ item, col }) => ({ item_id: item.item_id!, column_key: col, cell_value: cells[`${item.item_id}_${col}`].cell_value }))];
 
       const ngNote = badPieces.length
-        ? `NG items: ${badPieces.slice(0, 50).map((n) => `#${n}`).join(', ')}${badPieces.length > 50 ? ` (+${badPieces.length - 50} more)` : ''} — ${badPieces.length} of ${pieceCount} segregated.`
+        ? `NG part items: ${badPieces.slice(0, 50).map((n) => `#${n}`).join(', ')}${badPieces.length > 50 ? ` (+${badPieces.length - 50} more)` : ''} — ${badPieces.length} of ${pieceCount} segregated.`
         : '';
       const note = clearanceNote.trim();
       const fullRemarks = [ngNote, note].filter(Boolean).join('\n');
@@ -471,7 +472,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
     ? 'This lot has been submitted. Results are read-only.'
     : view === 'finish'
     ? (firstUnchecked
-      ? `${pieceCount - checkedCount} item${pieceCount - checkedCount > 1 ? 's' : ''} still to check.`
+      ? `${pieceCount - checkedCount} part item${pieceCount - checkedCount > 1 ? 's' : ''} still to check.`
       : needsHoldReason
       ? 'Add a short reason for holding the lot.'
       : <><b>Next:</b> check the full report before submitting.</>)
@@ -495,7 +496,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
           <div><small>Lot barcode</small><b>{batch.lot_number}</b></div>
         </div>
         <div className="opi-wide"><small>Part</small><b title={partLabel}>{partLabel}</b></div>
-        <div><small>Items</small><b>{pieceCount}</b></div>
+        <div><small>Part items</small><b>{pieceCount}</b></div>
         <div><small>Date</small><b>{formatDate(batch.created_at)}</b></div>
         <div className="opi-lb-prog"><small>Checked</small><b>{checkedCount} / {pieceCount}</b></div>
       </div>
@@ -517,8 +518,8 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
           <div className="opi-jump">
             <input
               inputMode="numeric"
-              placeholder="Go to item #"
-              aria-label="Go to item number"
+              placeholder="Go to part item #"
+              aria-label="Go to part item number"
               value={jumpText}
               onChange={(e) => setJumpText(e.target.value.replace(/[^0-9]/g, ''))}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleJumpInput(); } }}
@@ -533,7 +534,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
               return (
                 <li key={n} className={`opi-irow ${cls} ${isNow ? 'cur' : ''}`} data-piece={n}>
                   <button type="button" className="opi-ilabel" onClick={() => handleJump(n)} aria-current={isNow ? 'step' : undefined}>
-                    <span>Item {n}</span>
+                    <span>Part item {n}</span>
                     <span className="opi-ist">{state === 'good' ? '✓ Good' : state === 'bad' ? '✕ Bad' : isNow ? 'Now' : '—'}</span>
                   </button>
                 </li>
@@ -550,7 +551,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
             <>
               <div className="opi-ckhead">
                 <div>
-                  <h2>Item {current} <span className="opi-of">of {pieceCount}</span></h2>
+                  <h2>Part item {current} <span className="opi-of">of {pieceCount}</span></h2>
                   <p>
                     {isLocked
                       ? (currentProblems ? <b>{currentProblems} problem{currentProblems > 1 ? 's' : ''}</b> : 'All checks OK')
@@ -634,7 +635,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
                   onClick={handleNext}
                   disabled={isSaving || (!isLocked && unanswered > 0)}
                 >
-                  {isSaving ? 'Saving…' : !isLast ? 'Next item ›' : isLocked ? 'Summary ›' : 'Review & submit ›'}
+                  {isSaving ? 'Saving…' : !isLast ? 'Next part item ›' : isLocked ? 'Summary ›' : 'Review & submit ›'}
                 </button>
               </>
             ) : view === 'preview' ? (
@@ -656,7 +657,7 @@ export const OperatorInspection: React.FC<OperatorInspectionProps> = ({
             ) : (
               <>
                 <button type="button" className="opi-btn big" onClick={() => handleJump(isLocked ? 1 : firstUnchecked || pieceCount)}>
-                  {isLocked ? 'View items ›' : '‹ Back to items'}
+                  {isLocked ? 'View part items ›' : '‹ Back to part items'}
                 </button>
                 <button
                   type="button"
@@ -765,7 +766,7 @@ const ReportPreview: React.FC<{
     ['Vendor', t.vendor_name || '—'],
     ['Lot barcode', batch.lot_number],
     ['Date', formatDate(batch.created_at)],
-    ['Items', pieceCount],
+    ['Part items', pieceCount],
     ['Inspected by', inspectedBy],
   ];
 
@@ -774,10 +775,10 @@ const ReportPreview: React.FC<{
       <div className="opi-pvhead">
         <div>
           <h2 className="opi-pv-title">Preview the lot report</h2>
-          <p className="opi-pv-sub">Every item and every check, as it will be recorded. Read it through, then submit.</p>
+          <p className="opi-pv-sub">Every part item and every check, as it will be recorded. Read it through, then submit.</p>
         </div>
         <div className="opi-pvsum">
-          <span><b>{pieceCount}</b>Items</span>
+          <span><b>{pieceCount}</b>Part items</span>
           <span className="g"><b>{goodCount}</b>Good</span>
           <span className={badCount ? 'r' : ''}><b>{badCount}</b>Bad</span>
         </div>
@@ -796,7 +797,7 @@ const ReportPreview: React.FC<{
         const pad = Array.from({ length: REPORT_PER_PAGE - nums.length }, (_, i) => i);
         return (
           <section key={k} className="opi-rblock">
-            <div className="opi-rb-head"><b>Items {from} – {to}</b><span>Page {k + 1} of {pages}</span></div>
+            <div className="opi-rb-head"><b>Part items {from} – {to}</b><span>Page {k + 1} of {pages}</span></div>
             <div className="opi-rb-scroll">
               <table className="opi-rt">
                 <colgroup>
@@ -825,13 +826,13 @@ const ReportPreview: React.FC<{
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td colSpan={4}>Item result</td>
+                    <td colSpan={4}>Part item result</td>
                     {nums.map((n) => {
                       const s = pieceStates[n - 1];
                       return s === 'bad'
-                        ? <td key={n} className="c ng" aria-label="Item not OK">✕</td>
+                        ? <td key={n} className="c ng" aria-label="Part item not OK">✕</td>
                         : s === 'good'
-                        ? <td key={n} className="c ok" aria-label="Item OK">✓</td>
+                        ? <td key={n} className="c ok" aria-label="Part item OK">✓</td>
                         : <td key={n} className="c" />;
                     })}
                     {pad.map((i) => <td key={`p${i}`} className="c" />)}
@@ -910,7 +911,7 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
     <div className="opi-pv space-y-4">
       <div>
         <h2 className="opi-pv-title">
-          {readOnly ? 'Inspection summary' : uncheckedCount > 0 ? `${pieceCount - uncheckedCount} of ${pieceCount} items checked` : `All ${pieceCount} items checked`}
+          {readOnly ? 'Inspection summary' : uncheckedCount > 0 ? `${pieceCount - uncheckedCount} of ${pieceCount} part items checked` : `All ${pieceCount} part items checked`}
         </h2>
         <p className="opi-pv-sub">
           {readOnly ? 'This lot has been submitted. Results are read-only.' : 'Give the lot clearance, then submit the lot.'}
@@ -919,15 +920,15 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
 
       {!readOnly && uncheckedCount > 0 && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span>{uncheckedCount} item{uncheckedCount > 1 ? 's' : ''} still to check before you can submit.</span>
+          <span>{uncheckedCount} part item{uncheckedCount > 1 ? 's' : ''} still to check before you can submit.</span>
           <button type="button" onClick={() => onJump(firstUnchecked)} className="self-start px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 font-semibold">
-            Go to item {firstUnchecked}
+            Go to part item {firstUnchecked}
           </button>
         </div>
       )}
 
       <div className="opi-statrow">
-        <div><b>{pieceCount - uncheckedCount}</b><span>Items checked</span></div>
+        <div><b>{pieceCount - uncheckedCount}</b><span>Part items checked</span></div>
         <div className="isok"><b>{goodCount}</b><span>Good</span></div>
         <div className={badPieces.length ? 'isng' : ''}><b>{badPieces.length}</b><span>Bad</span></div>
       </div>
@@ -950,7 +951,7 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
                 onClick={() => { if (enabled) onClearance(value); }}
               >
                 <span className="opi-cbox" aria-hidden="true">{on ? '✓' : ''}</span>
-                <span><b>{value}</b><span>{desc}</span></span>
+                <span><b>{clearanceLabel(value)}</b><span>{desc}</span></span>
               </button>
             );
           })}
@@ -964,7 +965,7 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
           aria-label="Note for the supervisor"
         />
         {!readOnly && badPieces.length > 0 && (
-          <p className="opi-pv-sub" style={{ fontSize: 13 }}>The bad item numbers are sent to the supervisor automatically.</p>
+          <p className="opi-pv-sub" style={{ fontSize: 13 }}>The bad part item numbers are sent to the supervisor automatically.</p>
         )}
       </section>
 
@@ -992,11 +993,11 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
 
       {badPieces.length > 0 && (
         <section className="bg-white border border-slate-200 rounded-2xl p-5">
-          <h3 className="text-sm font-semibold text-slate-900">Bad items — segregate these</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Bad part items — segregate these</h3>
           <div className="mt-3 flex flex-wrap gap-2">
             {badPieces.map((n) => (
               <button key={n} type="button" onClick={() => onJump(n)} className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100">
-                Item {n}
+                Part item {n}
               </button>
             ))}
           </div>
@@ -1057,7 +1058,7 @@ const FinishPanel: React.FC<FinishPanelProps> = ({
 
 const LOCKED_STATUS: Record<string, { label: string; cls: string }> = {
   OPERATOR_APPROVED: { label: 'Submitted · with supervisor', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
-  OPERATOR_REJECTED: { label: 'Submitted with bad items · with supervisor', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  OPERATOR_REJECTED: { label: 'Submitted with bad part items · with supervisor', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   SUPERVISOR_IN_PROGRESS: { label: 'Supervisor is reviewing', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   ON_HOLD: { label: 'On hold', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
   APPROVED: { label: 'Approved · completed', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
@@ -1097,7 +1098,7 @@ const ApprovalRecord: React.FC<{ batch: InspectionBatch }> = ({ batch }) => {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
                     <span className={`font-semibold ${tone}`}>
-                      {String(d.role || '').toLowerCase() === 'operator' && dec.includes('reject') ? 'Not good items' : d.decision}
+                      {String(d.role || '').toLowerCase() === 'operator' && dec.includes('reject') ? 'Not good part items' : d.decision}
                     </span>
                     <span className="text-slate-700">{d.stage}</span>
                     <span className="text-slate-500">by {d.decided_by_name || 'Unknown'} ({d.role})</span>

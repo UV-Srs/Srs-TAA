@@ -204,7 +204,7 @@ export const SupervisorReviewModal: React.FC<SupervisorReviewModalProps> = ({
           <button
             disabled={isSubmitting}
             onClick={handleExecute}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-lg transition-all disabled:opacity-50"
+            className="px-4 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-medium rounded-lg transition-all disabled:opacity-50"
           >
             {isSubmitting ? 'Recording...' : 'Confirm Review'}
           </button>

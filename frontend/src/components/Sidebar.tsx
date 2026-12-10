@@ -1,5 +1,6 @@
 import React from 'react';
 import { User } from '../types';
+import { LotQuotaBadge } from './LotQuotaBadge';
 
 interface SidebarProps {
   user: User;
@@ -50,6 +51,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, activeTab, setActiveTab,
           )}
         </button>
       ))}
+      {/* Daily lot allowance, pinned to the bottom of the sidebar */}
+      <LotQuotaBadge userId={user.user_id} />
     </nav>
   );
 };

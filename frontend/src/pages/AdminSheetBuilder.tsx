@@ -3,7 +3,6 @@ import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { InspectionBatch, SheetTemplate } from '../types';
 import { createSheet, fetchBatches, fetchSheets, updateSheet, type ApiError } from '../api';
 import { registerNavGuard } from '../lib/navGuard';
-import { PrintLabelModal } from '../components/PrintLabelModal';
 import { TFTScannerModal } from '../components/TFTScannerModal';
 import { TemplateList } from '../components/templates/TemplateList';
 import { TemplateEditor } from '../components/templates/TemplateEditor';
@@ -32,6 +31,8 @@ export const AdminSheetBuilder: React.FC = () => {
 
   const [selectedId, setSelectedId] = useState('');
   const [isNew, setIsNew] = useState(false);
+  /** The page shows the table of all templates, or one template's sheet (with a back link). */
+  const [view, setView] = useState<'list' | 'edit'>('list');
   const [editorKey, setEditorKey] = useState(0);
   const [draft, setDraft] = useState<DraftTemplate>(blankTemplate());
   const [baseline, setBaseline] = useState<string>(snapshot(blankTemplate()));
@@ -55,7 +56,6 @@ export const AdminSheetBuilder: React.FC = () => {
 
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
   const [deleteUid, setDeleteUid] = useState<string | null>(null);
-  const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [isScanOpen, setIsScanOpen] = useState(false);
 
   const clientValidation = useMemo(() => validate(draft, isNew), [draft, isNew]);
@@ -82,8 +82,8 @@ export const AdminSheetBuilder: React.FC = () => {
   }, []);
 
   const openBlank = useCallback((partNo = '') => {
+    // A new template starts empty: no operator checks and no supervisor dimensions.
     const d = blankTemplate();
-    d.items = standardItems();
     d.part_no = partNo;
     // The Sheet ID is always random. It is not derived from the part number.
     d.sheet_id = generateSheetId(sheetsRef.current.map((s) => s.sheet_id));
@@ -116,9 +116,7 @@ export const AdminSheetBuilder: React.FC = () => {
       try {
         setLoading(true);
         setLoadError(null);
-        const list = await load();
-        if (list.length > 0) open(list[0]);
-        else openBlank();
+        await load();
       } catch (err: any) {
         setLoadError(err?.message || 'Could not load templates.');
       } finally {
@@ -306,6 +304,7 @@ export const AdminSheetBuilder: React.FC = () => {
     const part = code.trim();
     const existing = sheets.find((s) => (s.part_no || '').trim().toLowerCase() === part.toLowerCase());
     guard(() => {
+      setView('edit');
       if (existing) {
         open(existing);
         setBanner({ type: 'success', text: `Opened the existing template for part number ${part}.` });
@@ -315,6 +314,19 @@ export const AdminSheetBuilder: React.FC = () => {
       }
     });
   };
+
+  /** Back to the table. The open draft is dropped so nothing counts as unsaved. */
+  const backToList = () => guard(() => {
+    const d = blankTemplate();
+    setDraft(d);
+    setBaseline(snapshot(d));
+    setSelectedId('');
+    setIsNew(false);
+    setShowErrors(false);
+    setServerErrors(null);
+    setBanner(null);
+    setView('list');
+  });
 
   // ── Render ───────────────────────────────────────────────────────────────
   if (loading) {
@@ -355,21 +367,21 @@ export const AdminSheetBuilder: React.FC = () => {
   );
 
   return (
-    <div className="tp-wrap">
-        <TemplateList
-          sheets={sheets}
-          selectedId={selectedId}
-          isNewSelected={isNew}
-          newTitle={draft.document_title}
-          onSelect={(id) => {
-            if (!isNew && id === selectedId) return;
-            const s = sheets.find((x) => x.sheet_id === id);
-            if (s) guard(() => open(s));
-          }}
-          onNew={() => guard(() => openBlank())}
-        />
-
+    <>
+      {view === 'list' ? (
+          <TemplateList
+            sheets={sheets}
+            batches={batches}
+            onSelect={(id) => {
+              const s = sheets.find((x) => x.sheet_id === id);
+              if (s) { open(s); setBanner(null); setView('edit'); }
+            }}
+            onNew={() => { openBlank(); setBanner(null); setView('edit'); }}
+          />
+      ) : (
+      <div className="tp-wrap tp-single">
         <div className="tp-right">
+        <button type="button" className="linkbtn tp-back" onClick={backToList}>← All templates</button>
         <TemplateEditor
           key={editorKey}
           notice={notice}
@@ -385,7 +397,6 @@ export const AdminSheetBuilder: React.FC = () => {
           onBasicChange={handleBasicChange}
           onScan={() => setIsScanOpen(true)}
           onPartNoBlur={handlePartNoBlur}
-          onViewQr={() => setIsPrintOpen(true)}
           onSave={handleSave}
           onAddItem={handleAdd}
           onLoadStandard={handleLoadStandard}
@@ -402,6 +413,8 @@ export const AdminSheetBuilder: React.FC = () => {
           onItemDelete={(uid) => setDeleteUid(uid)}
         />
         </div>
+      </div>
+      )}
 
       {/* Dialogs */}
       {pendingDiscard && (
@@ -431,7 +444,6 @@ export const AdminSheetBuilder: React.FC = () => {
         </ConfirmDialog>
       )}
 
-      {isPrintOpen && <PrintLabelModal isOpen onClose={() => setIsPrintOpen(false)} sheetId={draft.sheet_id} />}
       {isScanOpen && (
         <TFTScannerModal
           isOpen
@@ -441,6 +453,6 @@ export const AdminSheetBuilder: React.FC = () => {
           onUnregisteredCode={handlePartScanned}
         />
       )}
-    </div>
+    </>
   );
 };

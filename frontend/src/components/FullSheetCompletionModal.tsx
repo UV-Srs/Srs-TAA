@@ -55,7 +55,7 @@ export const FullSheetCompletionModal: React.FC<FullSheetCompletionModalProps> =
         <div className="px-5 py-3 border-t border-slate-100 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-lg transition-all"
+            className="px-4 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-medium rounded-lg transition-all"
           >
             Return to Checksheet
           </button>

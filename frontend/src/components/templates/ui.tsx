@@ -101,7 +101,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <>
       <div className="modal-bg" />
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal cd-modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-h">
           <h3>{title}</h3>
         </div>

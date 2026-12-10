@@ -48,3 +48,9 @@
 /* Date range uses the dd/mm/yyyy date boxes (admin/DateField.tsx): each box fills its half */
 .adm-root .au-date .dfield{flex:1;min-width:0}
 .adm-root .au-date .dfield-btn{width:100%;justify-content:space-between;min-height:46px}
+/* Landscape tablets / small laptops: the log fits without sideways scrolling (details are shortened; open a row for all of it) */
+@media (min-width:901px) and (max-width:1240px){
+  .adm-root .au-scroll .sv-table td,.adm-root .au-scroll .sv-table th{padding:10px 8px}
+  .adm-root .au-scroll .sv-table td:first-child{white-space:normal;min-width:96px}
+  .adm-root .au-det{max-width:170px}
+}

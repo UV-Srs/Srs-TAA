@@ -370,6 +370,7 @@ export const App: React.FC = () => {
                 setCurrentBatchId(bId);
                 setLotDetail(true);
               }}
+              onNewLot={() => handleOpenCreateBatch()}
             />
           )}
           {activeTab === 'sheet' && lotDetail && currentBatchId && (

@@ -356,7 +356,7 @@ export const spotsDone = (ws: Workspace, l: Lot): number =>
 export type ItemFilter = 'all' | 'approved' | 'todo' | 'rejected' | 'hold' | 'spot' | 'measured';
 
 export const ITEM_FILTERS: [ItemFilter, string][] = [
-  ['all', 'All items'], ['approved', 'Approved'], ['todo', 'To decide'], ['rejected', 'Rejected'],
+  ['all', 'All part items'], ['approved', 'Approved'], ['todo', 'To decide'], ['rejected', 'Rejected'],
   ['hold', 'On hold'], ['spot', 'Spot check'], ['measured', 'Measured'],
 ];
 

@@ -22,6 +22,7 @@ from backend.app.notifications import check_overdue_holds, send_notification
 from backend.app.audit import log_audit
 from backend.app.live_sync import notify_live
 from backend.app import quota, lot_claim
+from backend.app.supervisor_workspace import get_review, spot_check_progress
 
 router = APIRouter(prefix="/api/batches", tags=["Batches & Cells"])
 
@@ -353,6 +354,13 @@ def release_batch_hold(
 
     if not payload.release_note.strip():
         raise HTTPException(status_code=422, detail="Release note is required.")
+
+    # Approving or rejecting a held lot finishes it, so the supervisor's mandatory spot checks must be done
+    # (same rule as the supervisor's Save). Sending it back for re-inspection is always allowed.
+    if outcome in ("approve", "reject"):
+        sp = spot_check_progress(batch, get_review(db, batch))
+        if sp["message"]:
+            raise HTTPException(status_code=422, detail=sp["message"])
 
     now = datetime.utcnow()
     decision_label = {

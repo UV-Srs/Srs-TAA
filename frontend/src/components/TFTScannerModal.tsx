@@ -3,6 +3,7 @@ import { X, Camera, ScanLine, AlertCircle, ArrowRight, Loader2 } from 'lucide-re
 import jsQR from 'jsqr';
 import { resolveQR } from '../api';
 import { QRResolveResult } from '../types';
+import { cameraErrorMessage, decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 
 interface TFTScannerModalProps {
   isOpen: boolean;
@@ -84,22 +85,43 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
     setCameraActive(false);
   };
 
+  // Photo fallback: the device's own camera app (or a file picker on a PC), then decode the photo.
+  const photoRef = useRef<HTMLInputElement | null>(null);
+  const [liveBlocked, setLiveBlocked] = useState(false);
+
+  const handlePhoto = async (file: File) => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    const code = await decodeImageFile(file).catch(() => null);
+    setIsLoading(false);
+    if (!code) {
+      setErrorMsg('Couldn’t read a barcode in that photo. Try again closer and steadier, or type the number.');
+      return;
+    }
+    await handleProcessCode(code);
+  };
+
   const startCamera = async () => {
+    setErrorMsg(null);
+    scanHandledRef.current = false;
+    // No live camera on a plain http:// link: open the camera app for a photo instead. This must run
+    // synchronously inside the click, or the browser won't open the picker.
+    if (!liveCameraAvailable()) {
+      setLiveBlocked(true);
+      photoRef.current?.click();
+      return;
+    }
     try {
       setIsLoadingCamera(true);
-      setErrorMsg(null);
-      scanHandledRef.current = false;
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera access requires HTTPS or localhost.');
-      }
-
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
-      } catch {
+      } catch (first: any) {
+        // A denied permission won't change with simpler constraints; anything else (no rear camera, size) might.
+        if (first?.name === 'NotAllowedError' || first?.name === 'SecurityError') throw first;
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
 
@@ -107,9 +129,8 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
       setCameraActive(true);
     } catch (error: any) {
       console.error('Camera access error:', error);
-      setErrorMsg(error.name === 'NotAllowedError'
-        ? 'Camera access was denied. Allow camera access in your browser settings and try again.'
-        : error.message || 'Camera access failed. Check that a camera is connected.');
+      setLiveBlocked(true);
+      setErrorMsg(cameraErrorMessage(error));
     } finally {
       setIsLoadingCamera(false);
     }
@@ -299,7 +320,11 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
           {/* Scanner active tip */}
           <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex items-center gap-2.5 text-slate-700">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-            <span>Camera QR and barcode scanning is active. USB and Bluetooth scanner input is also supported.</span>
+            <span>
+              {liveCameraAvailable()
+                ? 'Camera QR and barcode scanning is active. USB and Bluetooth scanner input is also supported.'
+                : 'Take a photo of the barcode to scan it. USB and Bluetooth scanner input is also supported.'}
+            </span>
           </div>
 
           {/* Camera Option */}
@@ -334,7 +359,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
                   type="button"
                   disabled={isLoadingCamera}
                   onClick={startCamera}
-                  className="px-4 py-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm mx-auto"
+                  className="px-4 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm mx-auto"
                 >
                   {isLoadingCamera ? (
                     <>
@@ -344,13 +369,35 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
                   ) : (
                     <>
                       <Camera className="w-4 h-4 text-slate-700" />
-                      <span>Turn On Camera</span>
+                      <span>{liveCameraAvailable() ? 'Turn On Camera' : 'Take photo and scan'}</span>
                     </>
                   )}
                 </button>
+                {liveBlocked && liveCameraAvailable() && (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => photoRef.current?.click()}
+                    className="mt-2 text-[11px] font-medium text-white/90 underline underline-offset-2 mx-auto block"
+                  >
+                    Take photo and scan instead
+                  </button>
+                )}
               </div>
             )}
           </div>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void handlePhoto(file);
+            }}
+          />
 
           {/* Manual Entry */}
           <div className="space-y-1.5 pt-2 border-t border-slate-100">
