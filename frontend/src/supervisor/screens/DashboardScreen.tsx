@@ -1,4 +1,5 @@
 import React from 'react';
+import { todayLabel } from '../../lib/time';
 import type { Workspace } from '../data';
 import { isToday, shortName, waitTxt } from '../logic/format';
 import { doneN, itemById, lotTs, paramsOf, stats, supLots } from '../logic/rules';
@@ -55,7 +56,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo, onSc
     <div className="sv-page">
       <div className="sv-hello">
         <h2>Good {greeting}, {me.split(' ')[0]}</h2>
-        <span className="sub">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+        <span className="sub">{todayLabel()}</span>
       </div>
 
       {msg && <div className="listmsg" role="status" style={{ margin: "0 0 12px" }}>{msg}</div>}

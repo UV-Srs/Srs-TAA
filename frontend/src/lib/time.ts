@@ -42,3 +42,9 @@ export const fmtRelativeIST = (iso?: string | null): string => {
 /** Current IST time as "HH:MM AM/PM" (for scan history etc.) */
 export const nowTimeIST = (): string =>
   new Date().toLocaleTimeString('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: true });
+
+/** Today's date as shown under the page titles, e.g. "9 Dec, 2026" (same as the admin dashboard). */
+export const todayLabel = (): string => {
+  const d = new Date();
+  return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}, ${d.getFullYear()}`;
+};

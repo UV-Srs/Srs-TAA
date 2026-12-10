@@ -3,6 +3,7 @@ import { ChevronRight, Search } from 'lucide-react';
 import { InspectionBatch, User } from '../types';
 import { UniversalScanBar } from '../components/UniversalScanBar';
 import { Pager, usePagination } from '../components/Pager';
+import { todayLabel } from '../lib/time';
 
 interface OperatorHomeProps {
   currentUser: User;
@@ -124,7 +125,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
 
       {/* Today */}
       <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-5">
-        <h3 className="text-base font-semibold text-slate-900 mb-3">Today</h3>
+        <h3 className="text-base font-semibold text-slate-900 mb-3">Today <span className="text-sm font-medium text-slate-500 ml-1.5">{todayLabel()}</span></h3>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {stats.map((s) => (
             <div key={s.label} className="bg-canvas rounded-xl px-4 py-3.5">

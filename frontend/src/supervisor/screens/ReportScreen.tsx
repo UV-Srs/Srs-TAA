@@ -1,4 +1,5 @@
 import React from 'react';
+import { Download } from 'lucide-react';
 import { OOS_ACTIONS, type Lot, type Workspace } from '../data';
 import { protoTime, shortName } from '../logic/format';
 import { DEC, badIdx, checkValue, dimStatusSV, effAns, fmt, itemDecision, nSamples, paramsOf, spotsOf, st, stats, supChecksOf, supRejected, supSummary, templateOf } from '../logic/rules';
@@ -230,7 +231,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <>
           <span className="hint">Read-only. {L.status === 'onhold' ? 'On hold.' : 'Completed.'}</span>
           <button className="btn big" onClick={c.svlots}>‹ Back to lots</button>
-          <button className="btn big primary" onClick={() => void c.download()} disabled={c.downloading}>{c.downloading ? 'Preparing PDF…' : 'Download PDF'}</button>
+          <button className="btn big primary" onClick={() => void c.download()} disabled={c.downloading}><Download className="w-4 h-4" aria-hidden="true" />{c.downloading ? 'Preparing PDF…' : 'Download PDF'}</button>
         </>
       ) : (
         <>
@@ -240,7 +241,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                 : <><b>Report correct?</b> Save completes the lot.</>}
           </span>
           <button className="btn big" onClick={c.svback}>‹ Back to review</button>
-          <button className="btn big" onClick={() => void c.download()} disabled={c.downloading}>{c.downloading ? 'Preparing PDF…' : 'Download PDF'}</button>
+          <button className="btn big" onClick={() => void c.download()} disabled={c.downloading}><Download className="w-4 h-4" aria-hidden="true" />{c.downloading ? 'Preparing PDF…' : 'Download PDF'}</button>
           <button className="btn big primary" onClick={() => void c.sign()} disabled={needOos || c.saving}>{held ? 'Save, keep on hold' : 'Save'}</button>
         </>
       )}
