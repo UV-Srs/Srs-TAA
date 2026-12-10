@@ -40,7 +40,7 @@ export const RulesTab: React.FC<RulesTabProps> = ({ draft, errors, onChange }) =
             value={draft.lot_size}
             onChange={(e) => onChange('lot_size', e.target.value)}
           />
-        ), `Parts per lot. Pre-filled when a batch is created (1 to ${LOT_SIZE_MAX}).`)}
+        ), `Part items per lot. Pre-filled when a batch is created (1 to ${LOT_SIZE_MAX}).`)}
         {box('samples_per_lot', 'Samples measured per lot', (
           <input
             className={`ti tnum ${errors.samples_per_lot ? 'bad' : ''}`}

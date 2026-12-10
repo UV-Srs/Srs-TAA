@@ -191,7 +191,7 @@ export const AdminUserManagement: React.FC = () => {
 
   // Download Excel (CSV), reference admTeamCsv
   const handleDownloadExcel = () => {
-    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Parts checked', 'Bad parts', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
+    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
     operators.forEach((u) => {
       const r = nums.op[u.user_id];
       rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
@@ -355,7 +355,7 @@ export const AdminUserManagement: React.FC = () => {
             <tr>
               <th>Name</th>
               <th className="n">Lots</th>
-              <th className="n">Parts</th>
+              <th className="n">Part items</th>
               <th className="n">Bad</th>
               <th className="n">Bad rate</th>
               <th>Now</th>
@@ -373,7 +373,7 @@ export const AdminUserManagement: React.FC = () => {
                   <tr key={u.user_id}>
                     {personCell(u)}
                     <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
-                    <td className="n" data-label="Parts">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
+                    <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
                     <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
                     <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
                     <td data-label="Now">{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>

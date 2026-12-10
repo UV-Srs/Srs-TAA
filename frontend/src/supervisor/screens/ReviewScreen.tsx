@@ -56,7 +56,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
       <li key={k} className={`irow ${k === i ? 'now' : q && q.r === 'NG' ? 'bad' : q ? 'good' : ''}`}>
         <button className="ilabel" onClick={() => c.svitem(k)}>
           <span>
-            Item {k + 1}
+            Part item {k + 1}
             {L.spot?.[String(k)] && <> <span className="spotstar" title="Spot checked by you" aria-label="Spot checked">★</span></>}
           </span>
           {tag
@@ -65,7 +65,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         </button>
       </li>
     );
-  }) : <li className="sub" style={{ padding: '16px 8px' }}>No items with this status.</li>;
+  }) : <li className="sub" style={{ padding: '16px 8px' }}>No part items with this status.</li>;
 
   const tot = N;
   const dn = Math.min(pr.samp, NS);
@@ -83,8 +83,8 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <input
           id="jumpin"
           inputMode="numeric"
-          placeholder="Go to item #"
-          aria-label="Go to item number"
+          placeholder="Go to part item #"
+          aria-label="Go to part item number"
           value={jump}
           onChange={(e) => setJump(e.target.value.replace(/[^0-9]/g, ''))}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goJump(); } }}
@@ -92,7 +92,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <button className="btn" onClick={goJump}>Go</button>
       </div>
       <label className="svfsel">
-        <select id="svfiltsel" aria-label="Filter items" value={c.svFilt} onChange={(e) => c.svfilt(e.target.value as typeof c.svFilt)}>
+        <select id="svfiltsel" aria-label="Filter part items" value={c.svFilt} onChange={(e) => c.svfilt(e.target.value as typeof c.svFilt)}>
           {ITEM_FILTERS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
         </select>
       </label>
@@ -104,19 +104,19 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
 
   const spotLeft = spot ? spotMissing(ws, L, i) : 0;
   const rejGood = supRejected(L, i);
-  const foundBad = rejGood ? 'The operator marked this item good; you found it bad. ' : '';
+  const foundBad = rejGood ? 'The operator marked this part item good; you found it bad. ' : '';
   const decTxt: Record<ItemStatus, string> = {
-    todo: rejGood ? `${foundBad}Decide it below.` : 'The operator marked this item bad. Decide it.',
+    todo: rejGood ? `${foundBad}Decide it below.` : 'The operator marked this part item bad. Decide it.',
     rejected: `${foundBad}Rejected by you.`,
     hold: `${foundBad}Kept on hold by you.`,
     spot: 'Spot checked by you.',
     approved: `${foundBad}Approved by you.`,
-    none: p ? `The operator marked this item ${isBad ? 'bad' : 'good'}.` : 'Not checked by the operator.',
+    none: p ? `The operator marked this part item ${isBad ? 'bad' : 'good'}.` : 'Not checked by the operator.',
   };
   const head = (
     <div className="ckhead">
       <div>
-        <h2>Item {i + 1} <span className="of">of {N}</span></h2>
+        <h2>Part item {i + 1} <span className="of">of {N}</span></h2>
         <p className={`sub ${ist === 'todo' || ist === 'rejected' ? 'ngt' : ''}`}>{decTxt[ist]}</p>
       </div>
       {p && p.r === 'OK' && (
@@ -126,12 +126,12 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             onClick={c.svspot3}
             aria-pressed={!!spot}
             disabled={rejGood && !spot}
-            title={rejGood ? 'An item you rejected cannot be a spot check' : undefined}
+            title={rejGood ? 'A part item you rejected cannot be a spot check' : undefined}
           >
             {spot ? '▣ Spot checked' : '▢ Mark as spot check'}
           </button>
           <span className="sub spotnote">
-            {rejGood ? 'Rejected items cannot be spot checks' : <><span className="spotstar">★</span> required: at least {spotsNeeded(L)} spot check{spotsNeeded(L) === 1 ? '' : 's'}, each with every measurement</>}
+            {rejGood ? 'Rejected part items cannot be spot checks' : <><span className="spotstar">★</span> required: at least {spotsNeeded(L)} spot check{spotsNeeded(L) === 1 ? '' : 's'}, each with every measurement</>}
           </span>
         </div>
       )}
@@ -223,7 +223,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   );
   const goodNote = p && !needsDecision && (
     <p className="sub" style={{ margin: '10px 0 0' }}>
-      Saved automatically. If the operator marked a check good that is actually bad, tap ✕: the item then needs your decision.
+      Saved automatically. If the operator marked a check good that is actually bad, tap ✕: the part item then needs your decision.
     </p>
   );
 
@@ -236,7 +236,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const spotSec = !!spot && spotParams.length > 0 && (
     <>
       <div className="fsec">
-        Spot check readings of the operator's dimensions, item {i + 1}
+        Spot check readings of the operator's dimensions, part item {i + 1}
         <span className="fsec-sub">required on every spot check</span>
       </div>
       <div className="dtiles six">
@@ -265,12 +265,12 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const dims = hasSec && (
     <>
       <div className="fsec">
-        {PARAMS.length ? 'Sample dimensions' : 'Sample checks'}, item {i + 1}
-        <span className="fsec-sub">{Math.min(pr.samp, NS)} of {NS} items measured</span>
+        {PARAMS.length ? 'Sample dimensions' : 'Sample checks'}, part item {i + 1}
+        <span className="fsec-sub">{Math.min(pr.samp, NS)} of {NS} part items measured</span>
       </div>
       {!isSample && (
         <p className="lockmsg">
-          Readings are taken on items 1 to {NS}. These boxes are locked. Open a measured item (Show: Measured) to enter or change its readings.
+          Readings are taken on part items 1 to {NS}. These boxes are locked. Open a measured part item (Show: Measured) to enter or change its readings.
         </p>
       )}
       {tiles.length > 0 && (
@@ -320,7 +320,7 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   const toDecide = pr.bad - pr.dec;
   const toMeasure = NS - pr.samp;
   const toSpot = NSP - pr.spot;
-  if (toDecide > 0) todo.push(`${toDecide} bad item${toDecide > 1 ? 's' : ''} to decide`);
+  if (toDecide > 0) todo.push(`${toDecide} bad part item${toDecide > 1 ? 's' : ''} to decide`);
   if (toSpot > 0) {
     // Spot checks are mandatory: say how many are done, which marked items still need measurements,
     // and how many more good items to mark.
@@ -328,9 +328,9 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     const toMark = Math.max(0, toSpot - unmeasured.length);
     const steps: string[] = [];
     if (unmeasured.length) {
-      steps.push(`measure item${unmeasured.length > 1 ? 's' : ''} ${unmeasured.slice(0, 5).map((k) => k + 1).join(', ')}${unmeasured.length > 5 ? '…' : ''}`);
+      steps.push(`measure part item${unmeasured.length > 1 ? 's' : ''} ${unmeasured.slice(0, 5).map((k) => k + 1).join(', ')}${unmeasured.length > 5 ? '…' : ''}`);
     }
-    if (toMark) steps.push(`mark ${toMark} more good item${toMark > 1 ? 's' : ''} as spot check${toMark > 1 ? 's' : ''}`);
+    if (toMark) steps.push(`mark ${toMark} more good part item${toMark > 1 ? 's' : ''} as spot check${toMark > 1 ? 's' : ''}`);
     todo.push(`spot checks ${pr.spot} of ${NSP} done${steps.length ? ` (${steps.join('; ')})` : ''}`);
   }
   let hint: React.ReactNode;
@@ -358,8 +358,8 @@ export const ReviewScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           <div className="actionbar">
             <span className="hint">{hint}</span>
             <button className="btn big" onClick={() => c.svstep(-1)} disabled={i <= 0}>‹ Previous</button>
-            <button className="btn big" onClick={() => c.svstep(1)} disabled={i >= N - 1}>Next item ›</button>
-            <button className="btn big" onClick={c.svrand}>Pick a random item</button>
+            <button className="btn big" onClick={() => c.svstep(1)} disabled={i >= N - 1}>Next part item ›</button>
+            <button className="btn big" onClick={c.svrand}>Pick a random part item</button>
             <button className="btn big primary" onClick={c.svpreview} disabled={!done}>Preview report ›</button>
           </div>
         </div>
@@ -418,7 +418,7 @@ const DimTile: React.FC<{
         tabIndex={disabled ? -1 : undefined}
         value={locked ? '' : text}
         placeholder={locked ? 'Locked' : canEdit ? 'Enter reading' : 'Not entered by the operator'}
-        aria-label={`${d.t}, item ${item + 1}`}
+        aria-label={`${d.t}, part item ${item + 1}`}
         onFocus={() => { focused.current = true; }}
         onBlur={() => { focused.current = false; setText(fmt(v)); }}
         onChange={(e) => onChange(e.target.value)}

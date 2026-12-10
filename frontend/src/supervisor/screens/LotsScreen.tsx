@@ -63,7 +63,7 @@ export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = 
         <table className="vt sv-table">
           <thead>
             <tr>
-              <th>Lot barcode</th><th>Operator</th><th className="n">Items</th><th className="n">Bad</th>
+              <th>Lot barcode</th><th>Operator</th><th className="n">Part items</th><th className="n">Bad</th>
               <th>Review</th><th>Submitted / saved</th><th>Status</th>
             </tr>
           </thead>
@@ -101,7 +101,7 @@ const LotRow: React.FC<{ ws: Workspace; x: Lot; onOpen: () => void }> = ({ ws, x
   }
 
   let when: React.ReactNode;
-  if (x.status === 'onhold') when = <>{shortTime(protoTime(x.sup?.at))}<br /><span className="wait">Held items open</span></>;
+  if (x.status === 'onhold') when = <>{shortTime(protoTime(x.sup?.at))}<br /><span className="wait">Held part items open</span></>;
   else if (x.status !== 'completed') when = <>{shortTime(protoTime(x.op?.at))}<br /><span className="wait">{waitTxt(x.ts)}</span></>;
   else when = <>{shortTime(protoTime(x.sup?.at))}<br /><span className="sub">Saved</span></>;
 
@@ -109,7 +109,7 @@ const LotRow: React.FC<{ ws: Workspace; x: Lot; onOpen: () => void }> = ({ ws, x
     <tr className="click" onClick={onOpen}>
       <td><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
       <td data-label="Operator">{shortName(x.op?.by?.name)}</td>
-      <td className="n" data-label="Items">{x.qty}</td>
+      <td className="n" data-label="Part items">{x.qty}</td>
       <td className="n" data-label="Bad">{ng ? <span className="pill ng">{ng}</span> : '0'}</td>
       <td data-label="Review">{review}</td>
       <td data-label="Submitted / saved">{when}</td>

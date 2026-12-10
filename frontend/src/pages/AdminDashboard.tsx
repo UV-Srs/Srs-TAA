@@ -391,7 +391,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).slice(-10);
     const itemRows: BarRow[] = days.map((k) => ({
       label: dLbl(k), v: byDay[k].items,
-      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} parts in ${plural(byDay[k].lots, 'lot')}`,
+      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} part items in ${plural(byDay[k].lots, 'lot')}`,
     }));
 
     // pipeline (all lots, right now)
@@ -545,7 +545,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <span className="dz-ks">{v.insp.length} being inspected now</span>
         </div>
         <div className="dz-kpi">
-          <span className="dz-kl">Parts checked</span>
+          <span className="dz-kl">Part items checked</span>
           <b>{v.items.toLocaleString('en-IN')}</b>
           <span className="dz-ks">{v.bad} bad part{v.bad === 1 ? '' : 's'} found</span>
         </div>
@@ -565,10 +565,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="dz-row">
         <section className="dz-card">
           <div className="dz-h">
-            <h3>Parts inspected per day</h3>
+            <h3>Part items inspected per day</h3>
             <span className="sub">Last {v.days.length} working day{v.days.length === 1 ? '' : 's'}</span>
           </div>
-          <VBars rows={v.itemRows} aria="Parts inspected per day" empty="No inspections in this period." />
+          <VBars rows={v.itemRows} aria="Part items inspected per day" empty="No inspections in this period." />
         </section>
         <section className="dz-card">
           <div className="dz-h">
@@ -664,13 +664,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
           </div>
           <table className="vt dz-t ctable">
-            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Parts</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
+            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Part items</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
             <tbody>
               {v.opRows.length ? v.opRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
                   <td className="ct-h"><b>{r.n}</b></td>
                   <td className="n" data-label="Lots">{r.lots}</td>
-                  <td className="n" data-label="Parts">{r.items.toLocaleString('en-IN')}</td>
+                  <td className="n" data-label="Part items">{r.items.toLocaleString('en-IN')}</td>
                   <td className="n" data-label="Bad">{r.bad}</td>
                   <td data-label="Bad rate"><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
                   <td data-label="Now">{r.cur ? <span className="pill info sm">{doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
@@ -748,7 +748,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <th>Part no.</th>
                 <th>Operator</th>
                 <th>Supervisor</th>
-                <th className="n">Items</th>
+                <th className="n">Part items</th>
                 <th className="n">Bad</th>
                 <th>Status</th>
                 <th>Updated</th>
@@ -779,7 +779,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </td>
                     <td data-label="Operator">{lot.operator_name}</td>
                     <td data-label="Supervisor">{lot.supervisor_name}</td>
-                    <td className="n" data-label="Items">{lot.lot_quantity}</td>
+                    <td className="n" data-label="Part items">{lot.lot_quantity}</td>
                     <td data-label="Bad" className={`n ${typeof lot.ng_count === 'number' && lot.ng_count > 0 ? 'ngc' : ''}`}>
                       {typeof lot.ng_count === 'number' ? lot.ng_count : '—'}
                     </td>

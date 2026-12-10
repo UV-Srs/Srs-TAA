@@ -71,7 +71,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo, onSc
           <small>{oldest ? `Oldest ${waitTxt(oldest.ts).replace('waiting ', '')}` : 'All caught up'}</small>
         </button>
         <button className={`att ${onHold ? 'warn' : ''}`} onClick={() => onGo('onhold')}>
-          <b>{onHold}</b><span>Lots on hold</span><small>Approve or reject held items</small>
+          <b>{onHold}</b><span>Lots on hold</span><small>Approve or reject held part items</small>
         </button>
         <button className={`att ${ret.length ? 'bad' : ''}`} onClick={() => onGo('returned')}>
           <b>{ret.length}</b><span>Reopened by admin</span><small>{ret.length ? 'Reason shown in the lot' : 'None'}</small>
@@ -87,7 +87,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo, onSc
           <thead>
             <tr>
               <th>Operator</th><th>Now inspecting</th><th>Progress</th>
-              <th className="n">Lots today</th><th className="n">Items today</th><th className="n">Bad today</th>
+              <th className="n">Lots today</th><th className="n">Part items today</th><th className="n">Bad today</th>
             </tr>
           </thead>
           <tbody>
@@ -106,7 +106,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({ ws, onGo, onSc
                     ) : '—'}
                   </td>
                   <td className="n" data-label="Lots today">{o.tl.length}</td>
-                  <td className="n" data-label="Items today">{o.tl.reduce((a, l) => a + l.qty, 0)}</td>
+                  <td className="n" data-label="Part items today">{o.tl.reduce((a, l) => a + l.qty, 0)}</td>
                   <td className="n" data-label="Bad today">{bad ? <span className="pill ng">{bad}</span> : '0'}</td>
                 </tr>
               );

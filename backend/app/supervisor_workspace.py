@@ -213,7 +213,7 @@ def spot_check_progress(batch: InspectionBatch, review: Optional[SupervisorLotRe
     message = None
     if done < required:
         message = (f"Spot checks: {done} of {required} complete. Mark at least {required} good "
-                   f"item{'s' if required != 1 else ''} as spot checks and enter every measurement on each.")
+                   f"part item{'s' if required != 1 else ''} as spot checks and enter every measurement on each.")
     return {"spots": spots, "done": done, "required": required, "message": message}
 
 

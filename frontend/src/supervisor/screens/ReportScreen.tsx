@@ -1,4 +1,5 @@
 import React from 'react';
+import { clearanceLabel } from '../../lib/terms';
 import { Download } from 'lucide-react';
 import { OOS_ACTIONS, type Lot, type Workspace } from '../data';
 import { protoTime, shortName } from '../logic/format';
@@ -80,7 +81,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     };
     return (
       <section key={k} className="rblock">
-        <div className="rb-head"><b>Items {idx[0] + 1} – {idx[idx.length - 1] + 1}</b><span><i className="spkey"></i>Right columns: supervisor spot checks · Page {k + 1} of {pages}</span></div>
+        <div className="rb-head"><b>Part items {idx[0] + 1} – {idx[idx.length - 1] + 1}</b><span><i className="spkey"></i>Right columns: supervisor spot checks · Page {k + 1} of {pages}</span></div>
         <div className="rb-scroll">
           <table className="rt svrt">
             <colgroup>
@@ -163,7 +164,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
     const meth = [...new Set(list.map((p) => p.method).filter(Boolean))].join(' / ');
     return (
       <section key={key} className="rblock">
-        <div className="rb-head"><b>{title}, samples (items 1 – {lastCol})</b><span>{meth}</span></div>
+        <div className="rb-head"><b>{title}, samples (part items 1 – {lastCol})</b><span>{meth}</span></div>
         <div className="rb-scroll">
           <table className="rt dimt">
             <colgroup>
@@ -237,7 +238,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         <>
           <span className="hint">
             {needOos ? <><b>Say what was done</b> about the out-of-spec readings.</>
-              : held ? <><b>{held} item{held > 1 ? 's' : ''} on hold.</b> The lot stays on hold until you approve or reject them.</>
+              : held ? <><b>{held} part item{held > 1 ? 's' : ''} on hold.</b> The lot stays on hold until you approve or reject them.</>
                 : <><b>Report correct?</b> Save completes the lot.</>}
           </span>
           <button className="btn big" onClick={c.svback}>‹ Back to review</button>
@@ -261,7 +262,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
               : 'Visual results with your decisions, and the sample dimensions. Read it through, then save.'}</p>
           </div>
           <div className="pvsum">
-            <span><b>{sum.items}</b>Items</span>
+            <span><b>{sum.items}</b>Part items</span>
             <span className="g"><b>{sum.good}</b>Good</span>
             <span className={sum.bad ? 'r' : ''}><b>{sum.bad}</b>Bad</span>
             <span title="Your readings: supervisor dimensions, supervisor checks and spot check readings"><b>{sum.filled}/{sum.total}</b>Readings</span>
@@ -274,9 +275,9 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <div><dt>Lot barcode</dt><dd className="mono">{L.code}</dd></div>
             <div><dt>Lot</dt><dd>{L.name}, {lotDate}</dd></div>
             <div><dt>Inspected by</dt><dd>{shortName(L.op?.by?.name)}</dd></div>
-            <div><dt>Operator clearance</dt><dd>{L.clearance ? L.clearance.d : '—'}</dd></div>
-            <div><dt>Bad item decisions</dt><dd>{cnt.Approved} conditionally OK, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
-            {foundBad > 0 && <div><dt>Found bad by you</dt><dd>{foundBad} item{foundBad > 1 ? 's' : ''} the operator marked good</dd></div>}
+            <div><dt>Operator clearance</dt><dd>{L.clearance ? clearanceLabel(L.clearance.d) : '—'}</dd></div>
+            <div><dt>Bad part item decisions</dt><dd>{cnt.Approved} conditionally OK, {cnt['On hold']} on hold, {cnt.Rejected} rejected</dd></div>
+            {foundBad > 0 && <div><dt>Found bad by you</dt><dd>{foundBad} part item{foundBad > 1 ? 's' : ''} the operator marked good</dd></div>}
             <div><dt>Reviewed by</dt><dd>{readOnly ? shortName(L.sup?.by?.name) : me}</dd></div>
           </dl>
         </div>
@@ -286,7 +287,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
             <div className="rb-scroll">
               <table className="rt chgtbl">
                 <thead>
-                  <tr><th>Item</th><th>Check</th><th>Operator</th><th>Supervisor</th><th>Item decision</th><th>Remark</th></tr>
+                  <tr><th>Part item</th><th>Check</th><th>Operator</th><th>Supervisor</th><th>Part item decision</th><th>Remark</th></tr>
                 </thead>
                 <tbody>
                   {changes.map((r) => (
@@ -309,7 +310,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
           <div className={`card ${needOos ? 'warnblock2' : ''}`}>
             <h3>{ss.bad.length} reading{ss.bad.length > 1 ? 's' : ''} out of spec</h3>
             <p className="sub">
-              {ss.bad.map((b) => `${b.p.t} ${fmt(b.v)} on item ${b.j + 1}`).join('; ')}.
+              {ss.bad.map((b) => `${b.p.t} ${fmt(b.v)} on part item ${b.j + 1}`).join('; ')}.
               {readOnly ? ` Action: ${L.oos || '—'}` : ' What was done?'}
             </p>
             {!readOnly && (

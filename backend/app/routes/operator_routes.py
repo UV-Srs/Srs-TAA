@@ -160,7 +160,7 @@ def submit_operator_inspection(
         if not allowed.get(clearance):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"'{clearance}' can't be used for this lot ({bad_items} bad item{'s' if bad_items != 1 else ''})."
+                detail=f"'{clearance}' can't be used for this lot ({bad_items} bad part item{'s' if bad_items != 1 else ''})."
             )
         if clearance == CLEARANCE_HOLD and not clearance_note:
             raise HTTPException(

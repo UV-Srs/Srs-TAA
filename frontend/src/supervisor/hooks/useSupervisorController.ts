@@ -236,7 +236,7 @@ export function useSupervisorController() {
     const vis = svVisibleItems(w, L, svFilt);
     const list = vis.length ? vis : Array.from({ length: nItems(w, L) }, (_, k) => k);
     const target = dir === 1 ? list.find((k) => k > cur) : [...list].reverse().find((k) => k < cur);
-    if (target == null) { showToast(dir === 1 ? 'This is the last item.' : 'This is the first item.'); return; }
+    if (target == null) { showToast(dir === 1 ? 'This is the last part item.' : 'This is the first part item.'); return; }
     openItem(target);
   };
 
@@ -257,7 +257,7 @@ export function useSupervisorController() {
     if (!L || !w) return '';
     const n = parseInt(raw, 10);
     const N = nItems(w, L);
-    if (!(n >= 1 && n <= N)) { showToast(`Enter an item number from 1 to ${N}.`, 'bad'); return 'bad'; }
+    if (!(n >= 1 && n <= N)) { showToast(`Enter a part item number from 1 to ${N}.`, 'bad'); return 'bad'; }
     setSvFiltState('all');
     openItem(n - 1);
     return '';
@@ -289,7 +289,7 @@ export function useSupervisorController() {
     const after: Lot = { ...L, svd, spot };
     patchLot(L.id, (l) => ({ ...l, svd, spot, cRemarks: prunedRemarks(after, k) }));
     void enqueue(() => supervisorService.saveItem(L.id, L.columns[k], ng));
-    if (dropSpot) showToast(`Item ${k + 1} is now a bad item, so it is no longer a spot check. Decide it below.`, 'bad');
+    if (dropSpot) showToast(`Part item ${k + 1} is now a bad part item, so it is no longer a spot check. Decide it below.`, 'bad');
   };
 
   /** Prototype nextTodoAfter: the next bad item without a decision after `from`, wrapping; -1 when none. */
@@ -326,14 +326,14 @@ export function useSupervisorController() {
     if (!d) return;
     if (needsRemark({ ...next, cRemarks }, k)) {
       // Stay on this item: the remarks are written on the checks above.
-      showToast(`Item ${k + 1}: write a remark on each changed check, then continue.`);
+      showToast(`Part item ${k + 1}: write a remark on each changed check, then continue.`);
       return;
     }
-    const res = `Item ${k + 1} ${d === 'On hold' ? 'kept on hold' : d.toLowerCase()}.`;
+    const res = `Part item ${k + 1} ${d === 'On hold' ? 'kept on hold' : d.toLowerCase()}.`;
     const n = nextTodoAfter(next, k);
     if (n >= 0) {
       openItem(n);
-      showToast(`${res} Opened item ${n + 1}, which needs a decision.`);
+      showToast(`${res} Opened part item ${n + 1}, which needs a decision.`);
     } else {
       showToast(res);
     }
@@ -358,7 +358,7 @@ export function useSupervisorController() {
     const p = L.parts[k];
     if (!p || p.r !== 'OK') return;
     if (L.spot?.[String(k)]) { writeSpot(L, k, null); return; }
-    if (supRejected(L, k)) { showToast("An item you rejected cannot be a spot check.", 'bad'); return; }
+    if (supRejected(L, k)) { showToast("A part item you rejected cannot be a spot check.", 'bad'); return; }
     writeSpot(L, k, { r: 'OK', ng: [], dims: {} });
   };
 
@@ -372,7 +372,7 @@ export function useSupervisorController() {
     const open = L.parts.map((p, k) => (p && p.r === 'OK' && svStatusItem(L, k) === 'none' && k !== cur ? k : -1)).filter((k) => k >= 0);
     const pool = open.filter((k) => k >= S).length ? open.filter((k) => k >= S) : open;
     if (pool.length) { setSvFiltState('all'); openItem(pool[Math.floor(Math.random() * pool.length)]); }
-    else showToast('No good item is left to spot check.', 'bad');
+    else showToast('No good part item is left to spot check.', 'bad');
   };
 
   /**

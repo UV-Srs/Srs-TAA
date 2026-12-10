@@ -1007,7 +1007,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                         )}
                       >
                         {String(dec.role || '').toLowerCase() === 'operator' && dec.decision.toLowerCase().includes('reject')
-                          ? 'Not good items'
+                          ? 'Not good part items'
                           : dec.decision}
                       </span>
                     </td>

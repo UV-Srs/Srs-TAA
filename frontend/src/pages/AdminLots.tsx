@@ -132,7 +132,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
               <th>Part no.</th>
               <th>Operator</th>
               <th>Supervisor</th>
-              <th className="n">Parts</th>
+              <th className="n">Part items</th>
               <th className="n">Bad</th>
               <th>Status</th>
               <th>Updated</th>
@@ -154,7 +154,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
                   <td data-label="Part no."><span className="mono">{tplOf(x)?.part || '—'}</span><div className="sub">{tplOf(x)?.partName || ''}</div></td>
                   <td data-label="Operator">{opName(x)}</td>
                   <td data-label="Supervisor">{supName(x)}</td>
-                  <td className="n" data-label="Parts">{x.qty}</td>
+                  <td className="n" data-label="Part items">{x.qty}</td>
                   <td className="n" data-label="Bad">{x.status === 'registered' ? '—' : ngOf(x)}</td>
                   <td data-label="Status">
                     <span className={`pill ${ST_CLS[x.status]}`}>{ST_LBL[x.status]}</span>

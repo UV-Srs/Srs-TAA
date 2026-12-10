@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import {
   CHILD_STAGE_PREFIX, PRODUCT_STAGE, KIND_INFO, KINDS_BY_SECTION, detectKind, isChildStage, kindLabel, sectionOf,
@@ -28,18 +28,50 @@ const METHODS = ['Visual', 'Block testing or air blow', 'Profile gauge', 'Leak t
  */
 const MethodInput: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
   const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLSpanElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [pos, setPos] = useState<React.CSSProperties>({});
+
+  // The list is placed on the screen (position: fixed), so the card edge and the editor's scroll box can't
+  // cut it off. It opens upwards when there is no room below, above the "Save changes" bar.
+  const place = useCallback(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const r = box.getBoundingClientRect();
+    const listH = METHODS.length * 40 + 12;
+    const bar = box.closest('.tp-ed')?.querySelector('.actionbar')?.getBoundingClientRect();
+    const floor = (bar && bar.top > 0 ? bar.top : window.innerHeight) - 8;
+    const up = r.bottom + 4 + listH > floor && r.top - 4 - listH > 8;
+    setPos({
+      position: 'fixed', zIndex: 60, left: r.left, right: 'auto', width: Math.max(r.width, 200),
+      ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4, bottom: 'auto' }),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    place();
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+  }, [open, place]);
+
   return (
-    <span className="ti-combo">
-      <input className="ti" placeholder="Method" aria-label="Method" value={value} autoComplete="off"
+    <span className="ti-combo" ref={boxRef}>
+      <input ref={inputRef} className="ti" placeholder="Method" aria-label="Method" value={value} autoComplete="off"
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
         onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') setOpen(false); }} />
       <button type="button" className="ti-combo-btn" tabIndex={-1} aria-label="Show methods"
-        onMouseDown={(e) => { e.preventDefault(); setOpen((o) => !o); }}>
+        onMouseDown={(e) => {
+          e.preventDefault();
+          // Focus the box too, so clicking anywhere else closes the list (only one list is ever open).
+          if (open) setOpen(false); else { inputRef.current?.focus(); setOpen(true); }
+        }}>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <ul className="ti-combo-list" role="listbox" aria-label="Methods">
+        <ul className="ti-combo-list" role="listbox" aria-label="Methods" style={pos}>
           {METHODS.map((m) => (
             <li key={m} role="option" aria-selected={m === value} className={m === value ? 'on' : ''}
               onMouseDown={(e) => { e.preventDefault(); onChange(m); setOpen(false); }}>{m}</li>
@@ -154,7 +186,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   };
 
   const title = section === 'operator' ? 'Operator checks' : 'Supervisor dimensions';
-  const desc = section === 'operator' ? 'Answered Yes or No for every item.' : 'Measured on the sample items in each lot.';
+  const desc = section === 'operator' ? 'Answered Yes or No for every part item.' : 'Measured on the sample part items in each lot.';
 
   return (
     <section className="ts">

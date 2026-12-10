@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { clearanceLabel } from '../lib/terms';
 import { ChevronRight, Search } from 'lucide-react';
 import { InspectionBatch, User } from '../types';
 import { UniversalScanBar } from '../components/UniversalScanBar';
@@ -61,7 +62,7 @@ const clearanceText = (b: InspectionBatch): string => {
       return 'Lot rejected';
     default:
       // The clearance the operator chose on submit; older lots fall back to the results
-      return b.operator_clearance || (badCount(b) > 0 ? 'Cleared, NG items segregated' : 'Lot cleared');
+      return clearanceLabel(b.operator_clearance || (badCount(b) > 0 ? 'Cleared, NG items segregated' : 'Lot cleared'));
   }
 };
 
@@ -101,8 +102,8 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
 
   const stats = [
     { value: today.lots, label: 'Lots inspected' },
-    { value: today.items, label: 'Items checked' },
-    { value: today.bad, label: 'Bad items' },
+    { value: today.items, label: 'Part items checked' },
+    { value: today.bad, label: 'Bad part items' },
     { value: today.total, label: 'Lots in total' },
   ];
 
@@ -129,7 +130,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {stats.map((s) => (
             <div key={s.label} className="bg-canvas rounded-xl px-4 py-3.5">
-              <div className={`text-2xl sm:text-3xl font-normal ${s.label === 'Bad items' && s.value > 0 ? 'text-red-600' : 'text-slate-900'}`}>
+              <div className={`text-2xl sm:text-3xl font-normal ${s.label === 'Bad part items' && s.value > 0 ? 'text-red-600' : 'text-slate-900'}`}>
                 {s.value}
               </div>
               <div className="text-xs sm:text-sm text-slate-500 mt-0.5">{s.label}</div>
@@ -167,7 +168,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                   <tr className="text-left text-[11px] font-semibold tracking-wider uppercase text-slate-500 border-b border-slate-200">
                     <th className="py-3 px-2.5">Barcode</th>
                     <th className="py-3 px-2.5">Part</th>
-                    <th className="py-3 px-2.5">Items</th>
+                    <th className="py-3 px-2.5">Part items</th>
                     <th className="py-3 px-2.5">Bad</th>
                     <th className="py-3 px-2.5">Clearance</th>
                     <th className="py-3 px-2.5">Status</th>
@@ -227,7 +228,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                           {b.product_name || b.template?.part_name || '—'}
                         </div>
                         <div className="text-xs text-slate-600 mt-1">
-                          {b.lot_quantity ?? '—'} items ·{' '}
+                          {b.lot_quantity ?? '—'} part items ·{' '}
                           <span className={bad > 0 ? 'text-red-600 font-medium' : ''}>{bad} bad</span> · {clearanceText(b)}
                         </div>
                       </div>
