@@ -43,8 +43,6 @@ interface AdminDashboardProps {
   showTeamCards?: boolean;
   /** Rows per page in "Needs attention" (Super Admin: 5; Admin: the usual page size). */
   attentionPageSize?: number;
-  /** Super Admin: a "View" drop-down under the dates (Today, This month, Last month, Last 3 months). */
-  showPeriodPresets?: boolean;
 }
 
 type StatusFilter = 'all' | 'registered' | 'operator' | 'supervisor' | 'onhold' | 'completed';
@@ -64,21 +62,37 @@ const PERIOD_PRESETS: { id: PeriodPreset; label: string }[] = [
   { id: 'last_month', label: 'Last month' },
   { id: 'last_3_months', label: 'Last 3 months' },
 ];
-function presetRange(p: PeriodPreset, now = new Date()): { from: string; to: string } {
+/** Same day of the month `n` months back (clamped, e.g. 31 Mar -> 28/29 Feb). */
+function monthsBack(now: Date, n: number): Date {
   const y = now.getFullYear();
-  const m = now.getMonth();
+  const m = now.getMonth() - n;
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(now.getDate(), last));
+}
+function presetRange(p: PeriodPreset, now = new Date()): { from: string; to: string } {
   switch (p) {
-    case 'this_month': return { from: isoDay(new Date(y, m, 1)), to: isoDay(now) };
-    case 'last_month': return { from: isoDay(new Date(y, m - 1, 1)), to: isoDay(new Date(y, m, 0)) };
-    // This month and the two before it, up to today.
-    case 'last_3_months': return { from: isoDay(new Date(y, m - 2, 1)), to: isoDay(now) };
+    // 1st of this month up to today.
+    case 'this_month': return { from: isoDay(new Date(now.getFullYear(), now.getMonth(), 1)), to: isoDay(now) };
+    // Rolling: same date last month up to today (e.g. 14 Nov - 14 Dec).
+    case 'last_month': return { from: isoDay(monthsBack(now, 1)), to: isoDay(now) };
+    case 'last_3_months': return { from: isoDay(monthsBack(now, 3)), to: isoDay(now) };
     default: return { from: '', to: '' }; // empty dates = today
   }
 }
-/** Which preset the current dates match ('custom' when the dates were picked by hand). */
-function matchPreset(from: string, to: string): PeriodPreset | 'custom' {
-  const hit = PERIOD_PRESETS.find((p) => { const r = presetRange(p.id); return r.from === from && r.to === to; });
-  return hit ? hit.id : 'custom';
+/** yyyy-mm-dd -> "14 Dec 2026" */
+const longDay = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return '';
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${d.getFullYear()}`;
+};
+/** Text under the title: today's date, or "1 Dec 2026 - 14 Dec 2026" for a range. */
+function periodText(from: string, to: string): string {
+  const today = isoDay(new Date());
+  if (!from && !to) return longDay(today);
+  const f = from || to;
+  const t = to || today;
+  return f === t ? longDay(f) : `${longDay(f)} - ${longDay(t)}`;
 }
 const dLbl = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const niceMax = (v: number) => {
@@ -127,7 +141,7 @@ const VBars: React.FC<{ rows: BarRow[]; aria: string; empty: string }> = ({ rows
 };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam, showTeamCards = true, attentionPageSize = PAGE_SIZE, showPeriodPresets = false,
+  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam, showTeamCards = true, attentionPageSize = PAGE_SIZE,
 }) => {
   const [sheets, setSheets] = useState<SheetTemplate[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -137,7 +151,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // shows today. Picking only one end leaves the other side open.
   const [from, setFrom] = useState<string>('');
   const [to, setTo] = useState<string>('');
-  const hasRange = !!(from || to);
+
+  // Super Admin period drop-down: chosen preset, open state and the unsaved custom dates.
+  const [preset, setPreset] = useState<PeriodPreset | 'custom'>('today');
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState<{ from: string; to: string }>({ from: '', to: '' });
+  const [showCustom, setShowCustom] = useState(false);
+  const periodRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!periodOpen) return;
+    const onDown = (e: MouseEvent) => {
+      // The native date picker isn't in the DOM tree, so only close on clicks outside the menu.
+      if (periodRef.current && !periodRef.current.contains(e.target as Node)) setPeriodOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPeriodOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [periodOpen]);
+  const pickPreset = (p: PeriodPreset) => {
+    const r = presetRange(p);
+    setFrom(r.from);
+    setTo(r.to);
+    setPreset(p);
+    setShowCustom(false);
+    setPeriodOpen(false);
+  };
+  const saveCustom = () => {
+    if (!customDraft.from || !customDraft.to) return;
+    setFrom(customDraft.from);
+    setTo(customDraft.to);
+    setPreset('custom');
+    setPeriodOpen(false);
+  };
+  const presetLabel = preset === 'custom' ? 'Custom dates' : PERIOD_PRESETS.find((p) => p.id === preset)?.label;
 
   // Scan card (reference scanBar)
   const [scanText, setScanText] = useState('');
@@ -279,7 +326,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  /** "Take photo and scan": camera app (or file picker on desktop), decode the photo, then open it. */
+  /** "Upload photo": camera app (or file picker on desktop), decode the photo, then open it. */
   const handlePhoto = async (file: File) => {
     setScanErr('');
     setScanBusy(true);
@@ -419,37 +466,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="sv-hello">
         <div>
           <h2>Team Overview</h2>
-          {/* Today's date, e.g. "9 Dec, 2026" */}
-          <p className="sub dz-today">{(() => { const d = new Date(); return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}, ${d.getFullYear()}`; })()}</p>
+          {/* Selected period: today's date, or the range, e.g. "1 Dec 2026 - 14 Dec 2026" */}
+          <p className="sub dz-today">{periodText(from, to)}</p>
         </div>
         <div className="dz-period">
-        <div className="drange">
-          <label htmlFor="afrom" className="sub">From</label>
-          <DateField id="afrom" label="From date" value={from} max={to || undefined} onChange={setFrom} />
-          <label htmlFor="ato" className="sub">to</label>
-          <DateField id="ato" label="To date" value={to} min={from || undefined} onChange={setTo} />
-          {hasRange && <button type="button" className="linkbtn" onClick={() => { setFrom(''); setTo(''); }}>Clear</button>}
-        </div>
-        {showPeriodPresets && (
-          <label className="dz-preset-wrap">
-            <span className="sub">View</span>
-            <select
-              className="dz-preset"
-              value={matchPreset(from, to)}
-              onChange={(e) => {
-                const v = e.target.value as PeriodPreset | 'custom';
-                if (v === 'custom') return;
-                const r = presetRange(v);
-                setFrom(r.from);
-                setTo(r.to);
+          <div className="dz-pmenu-wrap" ref={periodRef}>
+            <button
+              type="button"
+              className="dz-preset dz-pmenu-btn"
+              aria-haspopup="menu"
+              aria-expanded={periodOpen}
+              aria-label={`View period: ${presetLabel}`}
+              onClick={() => {
+                setPeriodOpen((o) => !o);
+                setShowCustom(preset === 'custom');
+                setCustomDraft(preset === 'custom' ? { from, to } : { from: '', to: '' });
               }}
-              aria-label="View period"
             >
-              {PERIOD_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-              {matchPreset(from, to) === 'custom' && <option value="custom">Custom range</option>}
-            </select>
-          </label>
-        )}
+              <svg className="dz-pmenu-cal" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M5 6h14v14H5zM5 10h14M9 4v4M15 4v4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="dz-pmenu-lbl">{presetLabel}</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {periodOpen && (
+              <div className="dz-pmenu" role="menu">
+                {PERIOD_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={preset === p.id}
+                    className={`dz-pmenu-item${preset === p.id ? ' on' : ''}`}
+                    onClick={() => pickPreset(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={preset === 'custom'}
+                  className={`dz-pmenu-item${preset === 'custom' || showCustom ? ' on' : ''}`}
+                  onClick={() => setShowCustom(true)}
+                >
+                  Custom dates
+                </button>
+                {showCustom && (
+                  <div className="dz-pmenu-custom">
+                    <label htmlFor="pfrom" className="sub">From</label>
+                    <DateField
+                      id="pfrom" label="From date" value={customDraft.from}
+                      max={customDraft.to || isoDay(new Date())}
+                      onChange={(v) => setCustomDraft((d) => ({ ...d, from: v }))}
+                    />
+                    <label htmlFor="pto" className="sub">To</label>
+                    <DateField
+                      id="pto" label="To date" value={customDraft.to}
+                      min={customDraft.from || undefined} max={isoDay(new Date())}
+                      onChange={(v) => setCustomDraft((d) => ({ ...d, to: v }))}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary dz-pmenu-save"
+                      disabled={!customDraft.from || !customDraft.to || customDraft.from > customDraft.to}
+                      onClick={saveCustom}
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -487,7 +578,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="dz-scanacts">
             <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
-            <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
+            <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Upload photo</button>
           </div>
           <input
             ref={photoRef}

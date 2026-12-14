@@ -17,7 +17,7 @@ export const CameraScanModal: React.FC<CameraScanModalProps> = ({ onDetected, on
   const busyRef = useRef(false);
   const doneRef = useRef(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean }>({
-    text: 'Point the camera at the lot barcode. It scans by itself, or tap Take photo.',
+    text: 'Point the camera at the lot barcode. It scans by itself, or tap Upload photo.',
   });
 
   const stopStream = () => {
@@ -119,7 +119,7 @@ export const CameraScanModal: React.FC<CameraScanModalProps> = ({ onDetected, on
         <p id="cammsg" className={`cam-msg${message.bad ? ' bad' : ''}`}>{message.text}</p>
         <div className="cam-acts">
           <button type="button" className="btn big" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn big primary" onClick={() => void tryFrame(true)}>Take photo and scan</button>
+          <button type="button" className="btn big primary" onClick={() => void tryFrame(true)}>Upload photo</button>
         </div>
       </div>
     </div>

@@ -75,20 +75,20 @@ export function liveCameraAvailable(): boolean {
 /** Why the live camera can't open, for an error from getUserMedia (or none, when it isn't available at all). */
 export function cameraErrorMessage(error?: any): string {
   if (!liveCameraAvailable()) {
-    return 'The live camera needs a secure (https://) link. Use Take photo and scan, or ask IT to open the app over HTTPS.';
+    return 'The live camera needs a secure (https://) link. Use Upload photo, or ask IT to open the app over HTTPS.';
   }
   switch (error?.name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return 'Camera access was blocked. Allow the camera for this site in the browser settings, or use Take photo and scan.';
+      return 'Camera access was blocked. Allow the camera for this site in the browser settings, or use Upload photo.';
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return 'No camera was found on this device. Use Take photo and scan, or type the barcode number.';
+      return 'No camera was found on this device. Use Upload photo, or type the barcode number.';
     case 'NotReadableError':
     case 'AbortError':
-      return 'The camera is busy in another app or tab. Close it there and try again, or use Take photo and scan.';
+      return 'The camera is busy in another app or tab. Close it there and try again, or use Upload photo.';
     default:
-      return 'The camera couldn’t start. Use Take photo and scan, or type the barcode number.';
+      return 'The camera couldn’t start. Use Upload photo, or type the barcode number.';
   }
 }
 

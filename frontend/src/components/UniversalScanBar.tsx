@@ -130,7 +130,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
     }
   };
 
-  // "Take photo and scan": the phone/tablet camera app (or a file picker on desktop), then decode the photo.
+  // "Upload photo": the phone/tablet camera app (or a file picker on desktop), then decode the photo.
   const photoRef = useRef<HTMLInputElement>(null);
   const handlePhoto = async (file: File) => {
     setIsResolving(true);
@@ -223,7 +223,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
             Scan with camera
           </button>
           <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={isResolving}>
-            Take photo and scan
+            Upload photo
           </button>
         </div>
       </div>

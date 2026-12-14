@@ -391,7 +391,6 @@ export const App: React.FC = () => {
               onOpenTeam={() => requestTab('users')}
               showTeamCards={!isSuperAdmin(currentUser.role)}
               attentionPageSize={isSuperAdmin(currentUser.role) ? 5 : undefined}
-              showPeriodPresets={isSuperAdmin(currentUser.role)}
             />
           )}
 
