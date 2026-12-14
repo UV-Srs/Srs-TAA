@@ -36,7 +36,7 @@
 .adm-root .nlist .nitem i{margin-top:12px}
 .adm-root .nlist .nitem>span{flex:1;min-width:0}
 .adm-root .nlist .nitem:not(.unread)>span>span{color:var(--muted)}
-.adm-root .nsev{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none}
+.adm-root .nsev{width:32px;height:32px;min-width:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
 .adm-root .nsev.critical{background:var(--ng-bg);color:var(--ng)}
 .adm-root .nsev.warn{background:var(--warn-bg);color:var(--warn)}
 .adm-root .nsev.info{background:var(--accent-soft);color:var(--primary)}
