@@ -62,6 +62,36 @@ function decodeQrWithJsQR(canvas: HTMLCanvasElement): string | null {
   return jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data || null;
 }
 
+/**
+ * True when the browser may open a live camera stream. Browsers allow that only on HTTPS or localhost:
+ * on a plain http:// address `navigator.mediaDevices` is missing. Then use a photo input
+ * (`<input type="file" accept="image/*" capture="environment">`), which works anywhere, and decodeImageFile().
+ * Synchronous on purpose, so a click handler can open the photo input inside the same user gesture.
+ */
+export function liveCameraAvailable(): boolean {
+  return typeof window !== 'undefined' && window.isSecureContext !== false && !!navigator.mediaDevices?.getUserMedia;
+}
+
+/** Why the live camera can't open, for an error from getUserMedia (or none, when it isn't available at all). */
+export function cameraErrorMessage(error?: any): string {
+  if (!liveCameraAvailable()) {
+    return 'The live camera needs a secure (https://) link. Use Take photo and scan, or ask IT to open the app over HTTPS.';
+  }
+  switch (error?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Camera access was blocked. Allow the camera for this site in the browser settings, or use Take photo and scan.';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No camera was found on this device. Use Take photo and scan, or type the barcode number.';
+    case 'NotReadableError':
+    case 'AbortError':
+      return 'The camera is busy in another app or tab. Close it there and try again, or use Take photo and scan.';
+    default:
+      return 'The camera couldn’t start. Use Take photo and scan, or type the barcode number.';
+  }
+}
+
 /** Decode the first barcode or QR code found on a canvas, or null. */
 export async function decodeCanvas(canvas: HTMLCanvasElement): Promise<string | null> {
   const native = await getNativeDetector();

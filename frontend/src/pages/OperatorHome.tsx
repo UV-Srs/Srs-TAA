@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { clearanceLabel } from '../lib/terms';
 import { ChevronRight, Search } from 'lucide-react';
 import { InspectionBatch, User } from '../types';
 import { UniversalScanBar } from '../components/UniversalScanBar';
+import { Pager, usePagination } from '../components/Pager';
+import { todayLabel } from '../lib/time';
 
 interface OperatorHomeProps {
   currentUser: User;
@@ -13,7 +16,6 @@ interface OperatorHomeProps {
 }
 
 const WAITING_STATUSES = ['CREATED_PENDING_OPERATOR', 'OPERATOR_IN_PROGRESS', 'pending', 'op_progress'];
-const PAGE_SIZE = 10;
 
 // Number of items the operator marked bad (computed by the server from the saved results)
 const badCount = (b: InspectionBatch) => b.bad_item_count ?? 0;
@@ -60,13 +62,12 @@ const clearanceText = (b: InspectionBatch): string => {
       return 'Lot rejected';
     default:
       // The clearance the operator chose on submit; older lots fall back to the results
-      return b.operator_clearance || (badCount(b) > 0 ? 'Cleared, NG items segregated' : 'Lot cleared');
+      return clearanceLabel(b.operator_clearance || (badCount(b) > 0 ? 'Cleared, NG items segregated' : 'Lot cleared'));
   }
 };
 
 export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches, onOpenBatch, onTemplateResolved, onUsePhoneAsScanner }) => {
   const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
 
   // Only lots this operator scanned (prepared_by is set when they scan or submit a lot).
   // Lots still in progress come first so unfinished work is at the top.
@@ -96,12 +97,13 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
     return [b.lot_number, b.product_name, b.template?.part_name, b.line_name]
       .some((v) => (v || '').toLowerCase().includes(q));
   });
-  const visible = showAll ? filtered : filtered.slice(0, PAGE_SIZE);
+  const pg = usePagination(filtered, query);
+  const visible = pg.pageItems;
 
   const stats = [
     { value: today.lots, label: 'Lots inspected' },
-    { value: today.items, label: 'Items checked' },
-    { value: today.bad, label: 'Bad items' },
+    { value: today.items, label: 'Part items checked' },
+    { value: today.bad, label: 'Bad part items' },
     { value: today.total, label: 'Lots in total' },
   ];
 
@@ -124,11 +126,11 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
 
       {/* Today */}
       <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-5">
-        <h3 className="text-base font-semibold text-slate-900 mb-3">Today</h3>
+        <h3 className="text-base font-semibold text-slate-900 mb-3">Today <span className="text-sm font-medium text-slate-500 ml-1.5">{todayLabel()}</span></h3>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {stats.map((s) => (
             <div key={s.label} className="bg-canvas rounded-xl px-4 py-3.5">
-              <div className={`text-2xl sm:text-3xl font-normal ${s.label === 'Bad items' && s.value > 0 ? 'text-red-600' : 'text-slate-900'}`}>
+              <div className={`text-2xl sm:text-3xl font-normal ${s.label === 'Bad part items' && s.value > 0 ? 'text-red-600' : 'text-slate-900'}`}>
                 {s.value}
               </div>
               <div className="text-xs sm:text-sm text-slate-500 mt-0.5">{s.label}</div>
@@ -166,7 +168,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                   <tr className="text-left text-[11px] font-semibold tracking-wider uppercase text-slate-500 border-b border-slate-200">
                     <th className="py-3 px-2.5">Barcode</th>
                     <th className="py-3 px-2.5">Part</th>
-                    <th className="py-3 px-2.5">Items</th>
+                    <th className="py-3 px-2.5">Part items</th>
                     <th className="py-3 px-2.5">Bad</th>
                     <th className="py-3 px-2.5">Clearance</th>
                     <th className="py-3 px-2.5">Status</th>
@@ -226,7 +228,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
                           {b.product_name || b.template?.part_name || '—'}
                         </div>
                         <div className="text-xs text-slate-600 mt-1">
-                          {b.lot_quantity ?? '—'} items ·{' '}
+                          {b.lot_quantity ?? '—'} part items ·{' '}
                           <span className={bad > 0 ? 'text-red-600 font-medium' : ''}>{bad} bad</span> · {clearanceText(b)}
                         </div>
                       </div>
@@ -237,15 +239,7 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
               })}
             </ul>
 
-            {filtered.length > PAGE_SIZE && (
-              <button
-                type="button"
-                onClick={() => setShowAll(!showAll)}
-                className="mt-3 w-full py-2 text-sm font-medium text-brand hover:bg-brand-soft rounded-lg transition-colors"
-              >
-                {showAll ? 'Show fewer' : `Show all ${filtered.length} lots`}
-              </button>
-            )}
+            <Pager className="mt-2" page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
           </>
         )}
       </section>

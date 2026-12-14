@@ -7,7 +7,7 @@ import { Bell, CheckCheck, AlertTriangle, Info, ShieldAlert } from 'lucide-react
 import '../admin/audit.css';
 import { fmtRelativeIST } from '../lib/time';
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 25;
 
 interface NotificationsViewProps {
   /** Open the lot a notification is about (by its lot number). */

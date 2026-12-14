@@ -23,7 +23,6 @@ interface TemplateEditorProps {
   onBasicChange: (field: Exclude<keyof DraftTemplate, 'items'>, value: string) => void;
   onScan: () => void;
   onPartNoBlur?: () => void;
-  onViewQr: () => void;
   onSave: () => void;
   onAddItem: (section: Section, stage?: string) => string;
   onLoadStandard?: () => void;
@@ -37,7 +36,7 @@ interface TemplateEditorProps {
 /** Right column of Admin > Templates (reference .tp-ed: head, sections, sticky action bar). */
 export const TemplateEditor: React.FC<TemplateEditorProps> = ({
   draft, isNew, dirty, saving, validation, showErrors, serverErrors, usage, errorJump, notice,
-  onBasicChange, onScan, onPartNoBlur, onViewQr, onSave,
+  onBasicChange, onScan, onPartNoBlur, onSave,
   onAddItem, onLoadStandard, onItemChange, onItemKind, onItemMove, onItemDuplicate, onItemDelete,
 }) => {
   const handleSave = () => onSave();
@@ -57,15 +56,6 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
             <span className="mono">{draft.sheet_id || 'Sheet ID not set'}</span>
           </p>
         </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={onViewQr}
-          disabled={isNew}
-          title={isNew ? 'Save the template first' : 'View and print the QR code'}
-        >
-          View QR
-        </button>
       </div>
 
       {!isNew && usage && usage.total > 0 && (

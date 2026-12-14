@@ -24,8 +24,11 @@ from backend.app import quota
 from backend.app.audit import log_audit
 from backend.app.config import UPLOAD_DIR
 from backend.app.export_pdf import generate_pdf_report
-from backend.app.supervisor_report_pdf import generate_supervisor_report_pdf
+from backend.app.supervisor_report_pdf import generate_operator_report_pdf, generate_supervisor_report_pdf
 from backend.app.supervisor_workspace import COMPLETED, get_review, lot_bad_summary, serialize_lot, serialize_template
+
+# "With Supervisor" on the admin dashboard: submitted by the operator, not yet decided or held.
+WITH_SUPERVISOR = {"OPERATOR_APPROVED", "OPERATOR_REJECTED", "SUPERVISOR_IN_PROGRESS"}
 from backend.app.export_excel import generate_excel_report
 from backend.app.checksheet_report import generate_checksheet_csv
 from backend.app.report_people import resolve_report_people
@@ -417,11 +420,21 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
 
 # --- Batches & Progress Dashboard (FR-013, FR-049, FR-050) ---
 
+def _lot_code(value: Optional[str]) -> str:
+    """The lot / barcode number, trimmed. Blank or spaces only is refused (422, plain message for the form)."""
+    code = (value or "").strip()
+    if not code:
+        raise HTTPException(status_code=422, detail="Enter a lot / barcode number. It can't be blank or only spaces.")
+    if len(code) > 100:
+        raise HTTPException(status_code=422, detail="The lot / barcode number must be 100 characters or fewer.")
+    return code
+
 @router.post("/batches", response_model=InspectionBatchResponse)
 def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
+    payload.lot_number = _lot_code(payload.lot_number)
 
     batch = InspectionBatch(
         sheet_id=payload.sheet_id,
@@ -467,6 +480,7 @@ def quick_register_batch(
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
+    payload.code = _lot_code(payload.code)
 
     batch = InspectionBatch(
         sheet_id=payload.sheet_id,
@@ -755,6 +769,16 @@ def export_batch_report(
             serialize_lot(db, batch, users), serialize_template(template), current_user.full_name,
             read_only=True, layout="admin",
         )
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": disposition("pdf")}
+        )
+
+    if format == "pdf" and batch.status in WITH_SUPERVISOR:
+        # With the supervisor: the operator's lot report, as the Operator Portal shows it after submitting.
+        users = {u.user_id: u for u in db.query(User).all()}
+        pdf_bytes = generate_operator_report_pdf(serialize_lot(db, batch, users), serialize_template(template))
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",

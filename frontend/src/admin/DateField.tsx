@@ -27,7 +27,7 @@ export const DateField: React.FC<{
   return (
     <span className="dfield">
       <button type="button" id={id} className="dfield-btn" onClick={open} aria-label={`${label}: ${dmy(value) || 'not set'}`}>
-        <span>{dmy(value) || 'dd/mm/yyyy'}</span>
+        <span className={value ? undefined : 'dfield-ph'}>{dmy(value) || 'DD/MM/YYYY'}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
           <path d="M5 6h14v14H5zM5 10h14M9 4v4M15 4v4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

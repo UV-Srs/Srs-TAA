@@ -197,7 +197,7 @@ docker rm -f taa-test-pg
 | `MAX_UPLOAD_MB` / `MAX_BODY_KB` | `10` / `1024` | Largest photo / largest ordinary request body |
 | `UPLOAD_URL_TTL_SECONDS` | `600` | How long a photo link stays valid |
 | `WS_MAX_CONNECTIONS_PER_USER` | `5` | Live-update connections per user |
-| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `2` / `2` | Different lots an operator or supervisor may open per day / an admin may create per day |
+| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `50` / `50` | Different lots an operator or supervisor may open per day / an admin may create per day |
 
 **Using PostgreSQL locally:** create the database first, then set `DB_TYPE=postgresql` and the `DB_*` values.
 
@@ -234,7 +234,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 
 **Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit with the matching `RATE_LIMIT_<GROUP>` setting, then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
 
-**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (2) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (2) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/2" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (50) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (50) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/50" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 

@@ -5,6 +5,8 @@ import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
 import { lotTs } from '../supervisor/logic/rules';
 import { protoTime, shortName, shortTime } from '../supervisor/logic/format';
 import '../admin/lots.css';
+import { Pager, usePagination } from '../components/Pager';
+import { Download, Plus } from 'lucide-react';
 
 /**
  * Admin Lots page, as the reference design's admLots(): every lot in one table with search
@@ -13,12 +15,14 @@ import '../admin/lots.css';
  */
 interface AdminLotsProps {
   onOpenLot: (batchId: number) => void;
+  /** "+ New lot" next to Download CSV: opens the create-lot dialog. */
+  onNewLot?: () => void;
 }
 
 const ST_LBL: Record<ProtoStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
 const ST_CLS: Record<ProtoStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
 
-export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
+export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -63,6 +67,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
     if (qq) l = l.filter((x) => x.code.toUpperCase().includes(qq) || x.name.toUpperCase().includes(qq));
     return l.sort((a, b) => lotTs(b) - lotTs(a));
   }, [ws, q, part, stat]);
+  const pg = usePagination(list, `${q}|${part}|${stat}`);
 
   const ngOf = (l: Lot) => l.parts.filter((p) => p && p.r === 'NG').length;
   const opName = (l: Lot) => shortName((l.op?.by ?? l.opBy)?.name) || '—';
@@ -73,15 +78,23 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
     <div className="sv-page adm-lotspage">
       <div className="sv-hello">
         <h2>Lots</h2>
-        {/* Existing admin function (all inspection records as CSV); not in the reference page */}
-        <a
-          href={getCsvExportUrl()}
-          download="ai-smart-scan-records.csv"
-          onClick={(e) => handleReportDownloadClick(e, downloadCsvReport)}
-          className="btn"
-        >
-          Download CSV
-        </a>
+        <div className="rowbtns">
+          {/* Existing admin function (all inspection records as CSV); not in the reference page */}
+          <a
+            href={getCsvExportUrl()}
+            download="ai-smart-scan-records.csv"
+            onClick={(e) => handleReportDownloadClick(e, downloadCsvReport)}
+            className="btn"
+          >
+            <Download className="w-4 h-4" /> Download CSV
+          </a>
+          {onNewLot && (
+            <button type="button" className="btn primary" onClick={onNewLot}>
+              <Plus className="w-4 h-4" />
+              New Lot
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="sv-tools">
@@ -112,14 +125,14 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
       {err && <div className="errmsg">{err}</div>}
 
       <div className="sv-card flush">
-        <table className="vt sv-table">
+        <table className="vt sv-table ctable">
           <thead>
             <tr>
               <th>Lot barcode</th>
               <th>Part no.</th>
               <th>Operator</th>
               <th>Supervisor</th>
-              <th className="n">Parts</th>
+              <th className="n">Part items</th>
               <th className="n">Bad</th>
               <th>Status</th>
               <th>Updated</th>
@@ -135,27 +148,27 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
                 </td>
               </tr>
             ) : (
-              list.map((x) => (
+              pg.pageItems.map((x) => (
                 <tr key={x.id} className="click" onClick={() => onOpenLot(x.id)}>
-                  <td><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
-                  <td><span className="mono">{tplOf(x)?.part || '—'}</span><div className="sub">{tplOf(x)?.partName || ''}</div></td>
-                  <td>{opName(x)}</td>
-                  <td>{supName(x)}</td>
-                  <td className="n">{x.qty}</td>
-                  <td className="n">{x.status === 'registered' ? '—' : ngOf(x)}</td>
-                  <td>
+                  <td className="ct-h"><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
+                  <td data-label="Part no."><span className="mono">{tplOf(x)?.part || '—'}</span><div className="sub">{tplOf(x)?.partName || ''}</div></td>
+                  <td data-label="Operator">{opName(x)}</td>
+                  <td data-label="Supervisor">{supName(x)}</td>
+                  <td className="n" data-label="Part items">{x.qty}</td>
+                  <td className="n" data-label="Bad">{x.status === 'registered' ? '—' : ngOf(x)}</td>
+                  <td data-label="Status">
                     <span className={`pill ${ST_CLS[x.status]}`}>{ST_LBL[x.status]}</span>
                     {x.rev > 1 && <> <span className="pill neutral sm">Rev {x.rev}</span></>}
                     {x.returnNote && x.status === 'supervisor' && <div><span className="pill ng sm">Reopened</span></div>}
                   </td>
-                  <td className="sub">{updated(x)}</td>
+                  <td className="sub" data-label="Updated">{updated(x)}</td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+        <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
       </div>
-      <p className="sub" style={{ marginTop: 8 }}>Tap a lot to open its checksheet and report.</p>
     </div>
   );
 };

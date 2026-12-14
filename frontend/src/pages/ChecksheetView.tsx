@@ -549,7 +549,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
             <button
               type="button"
               onClick={() => setIsReleaseModalOpen(true)}
-              className="cs-btn cs-primary px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm transition-all text-xs"
+              className="cs-btn cs-primary px-3.5 py-1.5 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg shadow-sm transition-all text-xs"
             >
               Release Hold
             </button>
@@ -925,7 +925,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                   type="button"
                   disabled={isSubmitting}
                   onClick={handleOperatorApprove}
-                  className="px-5 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
+                  className="px-5 py-2 font-semibold bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 rounded-lg flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{isSubmitting ? 'Saving...' : 'Submit & Approve'}</span>
@@ -960,7 +960,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                   disabled={isSubmitting || hasConfirmedRejections}
                   onClick={handleSupervisorApprove}
                   title={hasConfirmedRejections ? 'Cannot approve: rejections confirmed failing' : 'Approve and sign off'}
-                  className="px-5 py-2 font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
+                  className="px-5 py-2 font-semibold bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 rounded-lg flex items-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>Approve & Sign-Off</span>
@@ -1007,7 +1007,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                         )}
                       >
                         {String(dec.role || '').toLowerCase() === 'operator' && dec.decision.toLowerCase().includes('reject')
-                          ? 'Not good items'
+                          ? 'Not good part items'
                           : dec.decision}
                       </span>
                     </td>
@@ -1183,7 +1183,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="cs-btn cs-primary flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50"
+                  className="cs-btn cs-primary flex-1 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? 'Releasing...' : 'Release Hold'}
                 </button>

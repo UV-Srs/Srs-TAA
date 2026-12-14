@@ -4,6 +4,7 @@ import { resolveQR } from '../api';
 import { User, QRResolveResult } from '../types';
 import { OnTheFlyRegisterModal } from './OnTheFlyRegisterModal';
 import { TFTScannerModal } from './TFTScannerModal';
+import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 
 interface UniversalScanBarProps {
   currentUser: User;
@@ -121,6 +122,27 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
     }
   };
 
+  // "Take photo and scan": the phone/tablet camera app (or a file picker on desktop), then decode the photo.
+  const photoRef = useRef<HTMLInputElement>(null);
+  const handlePhoto = async (file: File) => {
+    setIsResolving(true);
+    setFeedback(null);
+    const code = await decodeImageFile(file).catch(() => null);
+    setIsResolving(false);
+    if (!code) {
+      setFeedback({ text: 'Couldn’t read a barcode in that photo. Try again closer and steadier, or type the number.', isError: true });
+      return;
+    }
+    await handleProcessCode(code);
+  };
+
+  // "Scan with camera": the live scanner where the browser allows it (HTTPS / localhost); on a plain http://
+  // link it can't, so open the device's camera app for a photo instead (same click, so the picker opens).
+  const openCamera = () => {
+    if (liveCameraAvailable()) setIsCameraScannerOpen(true);
+    else photoRef.current?.click();
+  };
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     handleProcessCode(scanInput);
@@ -142,7 +164,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
         {/* Barcode tile doubles as the camera-scan trigger */}
         <button
           type="button"
-          onClick={() => setIsCameraScannerOpen(true)}
+          onClick={openCamera}
           title="Scan with camera"
           className="shrink-0 w-20 h-16 sm:w-36 sm:h-24 rounded-xl bg-slate-100 hover:bg-slate-200 transition-colors flex items-center justify-center"
         >
@@ -184,8 +206,17 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           </button>
         </form>
         <p className={`mt-2 text-xs ${feedback?.isError ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
-          {feedback ? feedback.text : 'No device? Tap the barcode picture to scan with the camera.'}
+          {feedback ? feedback.text : 'No device? Scan with the camera or take a photo of the barcode.'}
         </p>
+        <div className="mt-3 grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+          <button type="button" className="btn primary" onClick={openCamera} disabled={isResolving}>
+            <Camera className="w-4 h-4" />
+            Scan with camera
+          </button>
+          <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={isResolving}>
+            Take photo and scan
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -230,7 +261,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsCameraScannerOpen(true)}
+            onClick={openCamera}
             title="Scan QR or barcode with camera"
             className="flex items-center gap-1.5 px-3.5 py-2.5 bg-[var(--surface2)] hover:bg-[var(--line)] text-[var(--ink)] border border-[var(--line)] rounded-xl text-xs font-medium transition-colors shrink-0 cursor-pointer"
           >
@@ -280,6 +311,20 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           }}
         />
       )}
+
+      {/* Photo scan: the device's camera app, or a file picker on a PC (used by both variants) */}
+      <input
+        ref={photoRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void handlePhoto(file);
+        }}
+      />
 
       {/* Camera Scanner Modal */}
       <TFTScannerModal

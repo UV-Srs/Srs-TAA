@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { User } from '../types';
 import { Header } from '../components/Header';
+import { LotQuotaBadge } from '../components/LotQuotaBadge';
 import { useSupervisorController } from './hooks/useSupervisorController';
 import { REVIEWABLE_STATUSES, supLots } from './logic/rules';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -63,7 +64,7 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
     body = <ReportScreen ws={c.ws} c={c} lot={L} readOnly />;
     lotOpen = true;
   } else if (v === 'dash') {
-    body = <DashboardScreen ws={c.ws} onGo={c.svgo} onScan={c.scan} />;
+    body = <DashboardScreen ws={c.ws} onGo={c.svgo} onScan={c.scan} msg={c.supMsg} />;
   } else {
     body = <LotsScreen ws={c.ws} c={c} />;
   }
@@ -93,6 +94,7 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
               <span>Lots</span>
               {nWaiting > 0 && <em className="nb">{nWaiting}</em>}
             </button>
+            <LotQuotaBadge userId={currentUser.user_id} />
           </nav>
           <div className="svbody">{body}</div>
         </div>

@@ -376,7 +376,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                   type="button"
                   disabled={isUploading}
                   onClick={handleSaveAttachment}
-                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-medium rounded-lg flex items-center justify-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
+                  className="flex-1 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-medium rounded-lg flex items-center justify-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
                 >
                   <CheckCircle className="w-3.5 h-3.5" />
                   {isUploading ? 'Uploading...' : 'Save & Attach'}
@@ -388,7 +388,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                   type="button"
                   onClick={handleCaptureSnapshot}
                   disabled={!streamActive}
-                  className="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+                  className="flex-1 py-2.5 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
                 >
                   <Camera className="w-4 h-4" />
                   Capture Photo

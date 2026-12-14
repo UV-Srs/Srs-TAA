@@ -16,7 +16,7 @@ const LABELS: Record<string, [string, Tone]> = {
   BATCH_QUICK_REGISTERED: ['Lot registered by scan', 'info'],
   OPERATOR_STARTED_INSPECTION: ['Operator started inspection', 'neutral'],
   OPERATOR_SUBMIT_APPROVE: ['Operator submitted: all good', 'ok'],
-  OPERATOR_SUBMIT_REJECT: ['Operator submitted: not good items', 'warn'],
+  OPERATOR_SUBMIT_REJECT: ['Operator submitted: not good part items', 'warn'],
   SUPERVISOR_OPENED_REVIEW: ['Supervisor opened review', 'neutral'],
   SUPERVISOR_FIELD_REVIEW: ['Supervisor reviewed a field', 'neutral'],
   SUPERVISOR_SAVED_REVIEW: ['Supervisor saved review', 'ok'],

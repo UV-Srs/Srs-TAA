@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import '../admin/team.css';
 import { User, UserRole } from '../types';
 import { apiRequest, fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
-import { CheckCircle2, AlertCircle, X, Pencil, Trash2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle, X, Pencil, Trash2, Download, Plus } from 'lucide-react';
 import type { Lot, Workspace } from '../supervisor/data/types';
 import { doneN, stats } from '../supervisor/logic/rules';
+import { Pager, usePagination } from '../components/Pager';
 
 /**
  * Admin Team page, as the reference design's admTeam(): Operators and Supervisors tables with
@@ -154,6 +155,9 @@ export const AdminUserManagement: React.FC = () => {
   const operators = useMemo(() => users.filter((u) => u.role === 'operator'), [users]);
   const supervisors = useMemo(() => users.filter((u) => u.role === 'supervisor'), [users]);
   const admins = useMemo(() => users.filter((u) => u.role === 'admin'), [users]);
+  const opPg = usePagination(operators);
+  const supPg = usePagination(supervisors);
+  const admPg = usePagination(admins);
 
   /* All-time numbers per person (reference teamNums(true)), keyed by user id. */
   const nums = useMemo(() => {
@@ -187,7 +191,7 @@ export const AdminUserManagement: React.FC = () => {
 
   // Download Excel (CSV), reference admTeamCsv
   const handleDownloadExcel = () => {
-    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Parts checked', 'Bad parts', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
+    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
     operators.forEach((u) => {
       const r = nums.op[u.user_id];
       rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
@@ -219,7 +223,7 @@ export const AdminUserManagement: React.FC = () => {
     }
     return (
       <>
-        <td>
+        <td data-label="Status">
           <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
         </td>
         <td className="acts">
@@ -242,7 +246,7 @@ export const AdminUserManagement: React.FC = () => {
   };
 
   const personCell = (u: User) => (
-    <td>
+    <td className="ct-h">
       <div className="person">
         <span className="av">{u.full_name.charAt(0).toUpperCase()}</span>
         <span>
@@ -270,9 +274,9 @@ export const AdminUserManagement: React.FC = () => {
       <div className="sv-hello">
         <h2>Team</h2>
         <div className="rowbtns">
-          <button type="button" className="btn" onClick={handleDownloadExcel}>Download Excel</button>
+          <button type="button" className="btn" onClick={handleDownloadExcel}><Download className="w-4 h-4" /> Download Excel</button>
           {!isFormOpen && (
-            <button type="button" className="btn primary" onClick={handleOpenAdd}>Add user</button>
+            <button type="button" className="btn primary" onClick={handleOpenAdd}><Plus className="w-4 h-4" /> Add User</button>
           )}
         </div>
       </div>
@@ -346,33 +350,33 @@ export const AdminUserManagement: React.FC = () => {
       {/* Operators */}
       <div className="sv-label">Operators</div>
       <div className="sv-card flush">
-        <table className="vt sv-table">
+        <table className="vt sv-table ctable">
           <thead>
             <tr>
               <th>Name</th>
               <th className="n">Lots</th>
-              <th className="n">Parts</th>
+              <th className="n">Part items</th>
               <th className="n">Bad</th>
               <th className="n">Bad rate</th>
               <th>Now</th>
               <th>Status</th>
-              <th></th>
+              <th className="acts">Action</th>
             </tr>
           </thead>
           <tbody>
             {operators.length === 0 ? (
               <tr><td colSpan={8} className="sub">No operators yet.</td></tr>
             ) : (
-              operators.map((u) => {
+              opPg.pageItems.map((u) => {
                 const r = nums.op[u.user_id];
                 return (
                   <tr key={u.user_id}>
                     {personCell(u)}
-                    <td className="n">{r?.lots ?? 0}</td>
-                    <td className="n">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
-                    <td className="n">{r?.bad ?? 0}</td>
-                    <td className="n">{(r?.rate ?? 0).toFixed(2)}%</td>
-                    <td>{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
+                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                    <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
+                    <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
+                    <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
+                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
                     {renderActs(u)}
                   </tr>
                 );
@@ -380,12 +384,13 @@ export const AdminUserManagement: React.FC = () => {
             )}
           </tbody>
         </table>
+        <Pager page={opPg.page} pages={opPg.pages} total={opPg.total} from={opPg.from} to={opPg.to} onPage={opPg.setPage} />
       </div>
 
       {/* Supervisors */}
       <div className="sv-label">Supervisors</div>
       <div className="sv-card flush">
-        <table className="vt sv-table">
+        <table className="vt sv-table ctable">
           <thead>
             <tr>
               <th>Name</th>
@@ -395,23 +400,23 @@ export const AdminUserManagement: React.FC = () => {
               <th className="n">Out of spec</th>
               <th>Now</th>
               <th>Status</th>
-              <th></th>
+              <th className="acts">Action</th>
             </tr>
           </thead>
           <tbody>
             {supervisors.length === 0 ? (
               <tr><td colSpan={8} className="sub">No supervisors yet.</td></tr>
             ) : (
-              supervisors.map((u) => {
+              supPg.pageItems.map((u) => {
                 const r = nums.sup[u.user_id];
                 return (
                   <tr key={u.user_id}>
                     {personCell(u)}
-                    <td className="n">{r?.lots ?? 0}</td>
-                    <td className="n">{r?.ap ?? 0}</td>
-                    <td className="n">{r?.rj ?? 0}</td>
-                    <td className="n">{r?.oos ?? 0}</td>
-                    <td>{r?.cur ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
+                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                    <td className="n" data-label="Approved">{r?.ap ?? 0}</td>
+                    <td className="n" data-label="Rejected">{r?.rj ?? 0}</td>
+                    <td className="n" data-label="Out of spec">{r?.oos ?? 0}</td>
+                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
                     {renderActs(u)}
                   </tr>
                 );
@@ -419,28 +424,31 @@ export const AdminUserManagement: React.FC = () => {
             )}
           </tbody>
         </table>
+        <Pager page={supPg.page} pages={supPg.pages} total={supPg.total} from={supPg.from} to={supPg.to} onPage={supPg.setPage} />
       </div>
 
-      {/* Admins: not in the reference (it has one fixed admin), kept so admin accounts can still be managed */}
+      {/* Admins: listed for reference only; admin accounts cannot be edited or deleted here */}
       <div className="sv-label">Admins</div>
       <div className="sv-card flush">
-        <table className="vt sv-table">
+        <table className="vt sv-table ctable">
           <thead>
             <tr>
               <th>Name</th>
               <th>Status</th>
-              <th></th>
             </tr>
           </thead>
           <tbody>
-            {admins.map((u) => (
+            {admPg.pageItems.map((u) => (
               <tr key={u.user_id}>
                 {personCell(u)}
-                {renderActs(u, { lastAdmin: admins.length <= 1 })}
+                <td data-label="Status">
+                  <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        <Pager page={admPg.page} pages={admPg.pages} total={admPg.total} from={admPg.from} to={admPg.to} onPage={admPg.setPage} />
       </div>
 
       <p className="sub foot">All-time numbers. Only active users can sign in.</p>

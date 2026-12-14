@@ -63,8 +63,8 @@ WS_MAX_CONNECTIONS_PER_USER = int(os.getenv("WS_MAX_CONNECTIONS_PER_USER", 5))
 
 # Daily lot quota (a business rule, separate from the rate limits): how many different lots one user may
 # open (operators, supervisors) or create (admins) per day. The day resets at midnight India time.
-LOT_SCAN_LIMIT = int(os.getenv("LOT_SCAN_LIMIT", 2))
-LOT_CREATE_LIMIT = int(os.getenv("LOT_CREATE_LIMIT", 2))
+LOT_SCAN_LIMIT = int(os.getenv("LOT_SCAN_LIMIT", 50))
+LOT_CREATE_LIMIT = int(os.getenv("LOT_CREATE_LIMIT", 50))
 
 
 # --- Rate limits (all tunable from the environment; the values below are the defaults) ---

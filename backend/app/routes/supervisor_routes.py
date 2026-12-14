@@ -26,7 +26,7 @@ from backend.app.supervisor_workspace import (
     COMPLETED, PROTO_STATUS, REVIEWABLE, build_workspace, get_review, is_dimension, is_visual,
     lot_items, reading_status, sample_columns, serialize_lot, serialize_template, short_name, spot_limit, spots_needed, MIN_REMARK_LEN,
     SPOT_CHECKS_REQUIRED,
-    remark_check_ids,
+    remark_check_ids, spot_check_progress,
 )
 from backend.app.supervisor_report_pdf import generate_supervisor_report_pdf
 
@@ -98,6 +98,11 @@ def review_batch(
 
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == batch.sheet_id).first()
     decision_val = payload.decision.upper()
+
+    # Spot checks are mandatory for every supervisor decision (approve, reject or hold), as on the Save route.
+    sp = spot_check_progress(batch, get_review(db, batch))
+    if sp["message"]:
+        raise HTTPException(status_code=422, detail=sp["message"])
 
     now = datetime.utcnow()
     sup_revs = batch.supervisor_reviews or {}
@@ -290,7 +295,13 @@ def download_supervisor_report_pdf(
         raise HTTPException(status_code=404, detail="Lot not found")
     if batch.status not in REVIEWABLE | COMPLETED:
         raise HTTPException(status_code=422, detail={"message": "This lot has no supervisor report yet.", "status": batch.status})
-    users = {u.user_id: u for u in db.query(User).all()}
+    # The preview report (lot still under review) needs the mandatory spot checks first. A completed lot keeps its
+    # saved report.
+    if batch.status in REVIEWABLE:
+        sp = spot_check_progress(batch, get_review(db, batch))
+        if sp["message"]:
+            raise HTTPException(status_code=422, detail={"message": sp["message"], "status": batch.status})
+    users ={u.user_id: u for u in db.query(User).all()}
     lot = serialize_lot(db, batch, users)
     tpl = serialize_template(batch.template)
     # Samples beyond the lot's item count don't exist in this lot (sample j is item j+1).
@@ -381,11 +392,11 @@ def set_supervisor_disposition(
         raise HTTPException(status_code=422, detail="Decision must be Approved, On hold or Rejected.")
     li = lot_items(batch, review)
     if column_key not in li["columns"]:
-        raise HTTPException(status_code=404, detail="Item not found in this lot")
+        raise HTTPException(status_code=404, detail="Part item not found in this lot")
     part = li["parts"][li["columns"].index(column_key)]
     found_bad = bool(part and part["r"] == "OK" and ((review.item_answers or {}).get(column_key) or {}).get("ng"))
     if not part or (part["r"] != "NG" and not found_bad):
-        raise HTTPException(status_code=422, detail="Only bad items need a decision.")
+        raise HTTPException(status_code=422, detail="Only bad part items need a decision.")
     disp = dict(review.dispositions or {})
     if payload.disposition is None:
         disp.pop(column_key, None)
@@ -514,9 +525,9 @@ def _spot_ok(li, column_key: str, review) -> None:
     decided (approved / rejected) instead, and an item the supervisor rejected can't be a spot check."""
     part = li["parts"][li["columns"].index(column_key)]
     if not part or part["r"] != "OK":
-        raise HTTPException(status_code=422, detail="Spot checks are for items the operator marked good.")
+        raise HTTPException(status_code=422, detail="Spot checks are for part items the operator marked good.")
     if ((review.item_answers or {}).get(column_key) or {}).get("ng"):
-        raise HTTPException(status_code=422, detail="An item you rejected can't be a spot check.")
+        raise HTTPException(status_code=422, detail="A part item you rejected can't be a spot check.")
 
 
 @router.put("/lots/{batch_id}/spot/{column_key}")
@@ -535,13 +546,13 @@ def set_supervisor_spot_check(
     batch, review = _reviewing(db, batch_id, current_user)
     li = lot_items(batch, review)
     if column_key not in li["columns"]:
-        raise HTTPException(status_code=404, detail="Item not found in this lot")
+        raise HTTPException(status_code=404, detail="Part item not found in this lot")
     spots = {c: dict(v) for c, v in (review.spot_checks or {}).items()}
     if payload.r is None:
         spots.pop(column_key, None)
     else:
         if payload.r != "OK":
-            raise HTTPException(status_code=422, detail="A spot check confirms a good item. Rejected items can't be spot checks.")
+            raise HTTPException(status_code=422, detail="A spot check confirms a good part item. Rejected part items can't be spot checks.")
         _spot_ok(li, column_key, review)
         spots[column_key] = {"r": "OK", "ng": [], "dims": (spots.get(column_key) or {}).get("dims") or {}}
     review.spot_checks = spots
@@ -562,10 +573,10 @@ def set_supervisor_spot_reading(
     batch, review = _reviewing(db, batch_id, current_user)
     li = lot_items(batch, review)
     if column_key not in li["columns"]:
-        raise HTTPException(status_code=404, detail="Item not found in this lot")
+        raise HTTPException(status_code=404, detail="Part item not found in this lot")
     spots = {c: dict(v) for c, v in (review.spot_checks or {}).items()}
     if column_key not in spots:
-        raise HTTPException(status_code=422, detail="Mark the item as a spot check first.")
+        raise HTTPException(status_code=422, detail="Mark the part item as a spot check first.")
     pid = str(payload.item_id)
     if pid not in {str(i.item_id) for i in li["dims_items"]}:
         raise HTTPException(status_code=404, detail="Dimension not found in this lot")
@@ -599,10 +610,10 @@ def save_supervisor_item_answers(
     batch, review = _reviewing(db, batch_id, current_user)
     li = lot_items(batch, review)
     if column_key not in li["columns"]:
-        raise HTTPException(status_code=404, detail="Item not found in this lot")
+        raise HTTPException(status_code=404, detail="Part item not found in this lot")
     part = li["parts"][li["columns"].index(column_key)]
     if not part:
-        raise HTTPException(status_code=422, detail="The operator has not checked this item.")
+        raise HTTPException(status_code=422, detail="The operator has not checked this part item.")
     check_ids = [str(i.item_id) for i in li["visual"]]
     ng = [x for x in check_ids if x in set(payload.ng)]
     operator_ng = sorted(n["id"] for n in part.get("ng", []))
@@ -680,39 +691,16 @@ def sign_supervisor_lot(
     out_of_spec = [(it, v) for it in li["dims_items"] for v in li["dims"][str(it.item_id)]
                    if reading_status(it, v) == "bad"]
     if undecided:
-        raise HTTPException(status_code=422, detail=f"{len(undecided)} bad item(s) still need a decision.")
+        raise HTTPException(status_code=422, detail=f"{len(undecided)} bad part item(s) still need a decision.")
     if no_reason:
         raise HTTPException(status_code=422, detail=(
             f"{no_reason} changed check(s) still need a remark "
             f"(at least {MIN_REMARK_LEN} characters)."))
-    # The supervisor must spot-check the sheet's number of good items (template Rules, spot_check_count; fewer when
-    # the lot has fewer good items), and on each one every dimension must be measured (a sample reading, or a
-    # spot reading).
-    def _good(i: int, c: str) -> bool:
-        return bool(parts[i] and parts[i].get("r") == "OK" and not (answers.get(c) or {}).get("ng"))
-
-    good_cols = [c for i, c in enumerate(columns) if _good(i, c)]
-    required = min(spot_limit(batch.template), len(good_cols))
-    spots = {c: v for c, v in (review.spot_checks or {}).items() if c in good_cols}
-
-    def _measured(c: str) -> bool:
-        i = columns.index(c)
-        spot_dims = spots[c].get("dims") or {}
-        for it in li["dims_items"]:
-            pid = str(it.item_id)
-            vals = li["dims"][pid]
-            v = vals[i] if i < len(vals) else None
-            if v is None:
-                v = spot_dims.get(pid)
-            if v is None:
-                return False
-        return True
-
-    complete = [c for c in spots if _measured(c)]
-    if len(complete) < required:
-        raise HTTPException(status_code=422, detail=(
-            f"Spot checks: {len(complete)} of {required} complete. Mark at least {required} good "
-            f"item{'s' if required != 1 else ''} as spot checks and enter every measurement on each."))
+    # Spot checks are mandatory (same rule as every other route that finishes a lot; see spot_check_progress).
+    sp = spot_check_progress(batch, review)
+    if sp["message"]:
+        raise HTTPException(status_code=422, detail=sp["message"])
+    spots = sp["spots"]
     review.spot_checks = spots
     if out_of_spec and not review.oos_action:
         raise HTTPException(status_code=422, detail="Say what was done about the out-of-spec readings.")
@@ -733,8 +721,8 @@ def sign_supervisor_lot(
     batch.updated_at = now
     if held:
         batch.status = "ON_HOLD"
-        batch.hold_reason = "Items on hold"
-        batch.hold_note = f"{len(held)} item{'s' if len(held) > 1 else ''} held by {me} (supervisor review)."
+        batch.hold_reason = "Part items on hold"
+        batch.hold_note = f"{len(held)} part item{'s' if len(held) > 1 else ''} held by {me} (supervisor review)."
         batch.hold_by = current_user.user_id
         batch.hold_at = now
         batch.hold_due_at = now + timedelta(hours=HOLD_DUE_HOURS)
@@ -755,8 +743,8 @@ def sign_supervisor_lot(
             f"{i.control_item_name} [{c}]" for i in li["sup_visual"]
             for c, v in zip([str(x) for x in (i.sample_columns or [])], li["sup_checks"][str(i.item_id)]) if v == "NG"
         ) if any(v == "NG" for vals in li["sup_checks"].values() for v in vals) else "",
-        f"Rejected items: {', '.join(rejected)}" if rejected else "",
-        f"Held items: {', '.join(held)}" if held else "",
+        f"Rejected part items: {', '.join(rejected)}" if rejected else "",
+        f"Held part items: {', '.join(held)}" if held else "",
         "Remarks: " + "; ".join(
             f"{c} / {names.get(cid, cid)} ({t.strip()})"
             for c, d in check_remarks.items() if c in columns for cid, t in d.items() if (t or "").strip()
@@ -776,7 +764,7 @@ def sign_supervisor_lot(
     code = batch.lot_number
     if held:
         n = len(held)
-        send_notification(db, ["admin"], f"{code} kept on hold by {me}: {n} item{'s' if n > 1 else ''} held.",
+        send_notification(db, ["admin"], f"{code} kept on hold by {me}: {n} part item{'s' if n > 1 else ''} held.",
                           batch_id=batch.batch_id, batch_code=code, kind="hold", severity="warn")
     else:
         # Prototype: `${code} completed by ${sup.by}.` printed "Neha S.."; skip the second period.

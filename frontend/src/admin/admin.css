@@ -1103,7 +1103,7 @@
 .adm-root .ti.td{color:var(--muted)}
 .adm-root .ti.td:focus{color:var(--ink)}
 .adm-root .ti.tnum{text-align:right;font-variant-numeric:tabular-nums}
-.adm-root .tr-x{width:32px;height:32px;border-radius:8px;color:var(--muted);font-size:13px}
+.adm-root .tr-x{width:32px;height:32px;border-radius:8px;color:var(--muted);font-size:13px;display:inline-flex;align-items:center;justify-content:center}
 .adm-root .tr-x:hover{background:var(--ng-bg);color:var(--ng)}
 .adm-root .tg{font-size:11px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.07em;padding:12px 14px 6px;border-bottom:1px solid var(--line)}
 .adm-root .tg.row{display:flex;align-items:center;gap:12px;padding:8px 14px}

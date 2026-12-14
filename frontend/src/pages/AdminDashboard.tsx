@@ -6,21 +6,22 @@ import {
 } from '../api';
 import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
-import { Plus, ExternalLink, Printer, AlertCircle, Download } from 'lucide-react';
-import { PrintLabelModal } from '../components/PrintLabelModal';
+import { Plus, ExternalLink, AlertCircle, Download } from 'lucide-react';
 import { CameraScanModal } from '../supervisor/components/CameraScanModal';
+import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
 import { doneN, itemById, lotTs, spotsOf, stats } from '../supervisor/logic/rules';
 import { shortName, waitTxt } from '../supervisor/logic/format';
 import '../admin/dashboard.css';
 import { DateField } from '../admin/DateField';
+import { Pager, usePagination } from '../components/Pager';
 
 /**
  * Admin dashboard: the reference design's "Team overview" (admDashboard in the LotSure v2 HTML):
  * period filter, scan card, KPIs, parts per day, most failed checks, lot pipeline, supervisor
  * decisions, needs attention, operators and supervisors. The numbers come from the live lot data
  * (/api/supervisor/workspace, the same data the supervisor screens use; read-only).
- * Below it: the lots table with New batch, print label and PDF report (existing admin functions).
+ * Below it: the lots table with New lot and PDF report (existing admin functions).
  */
 interface AdminDashboardProps {
   onSelectBatch: (batchId: number) => void;
@@ -122,15 +123,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Period (reference admPeriodBar). Default: the last 30 days up to today.
-  const [from, setFrom] = useState<string>(() => isoDay(new Date(Date.now() - 29 * 864e5)));
-  const [to, setTo] = useState<string>(() => isoDay(new Date()));
+  // Period (reference admPeriodBar). Both boxes start empty; with no dates picked the dashboard
+  // shows today. Picking only one end leaves the other side open.
+  const [from, setFrom] = useState<string>('');
+  const [to, setTo] = useState<string>('');
+  const hasRange = !!(from || to);
 
   // Scan card (reference scanBar)
   const [scanText, setScanText] = useState('');
   const [scanErr, setScanErr] = useState('');
   const [scanBusy, setScanBusy] = useState(false);
   const [camOpen, setCamOpen] = useState(false);
+  const photoRef = useRef<HTMLInputElement | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('all');
@@ -140,8 +144,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [lotNumber, setLotNumber] = useState<string>('');
   const [lotQuantity, setLotQuantity] = useState<number>(450);
   const [isCreating, setIsCreating] = useState<boolean>(false);
-
-  const [printSheetId, setPrintSheetId] = useState<string | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -268,6 +270,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  /** "Take photo and scan": camera app (or file picker on desktop), decode the photo, then open it. */
+  const handlePhoto = async (file: File) => {
+    setScanErr('');
+    setScanBusy(true);
+    const code = await decodeImageFile(file).catch(() => null);
+    setScanBusy(false);
+    if (!code) {
+      setScanErr('Couldn’t read a barcode in that photo. Try again closer and steadier, or type the number.');
+      return;
+    }
+    setScanText(code);
+    await openCode(code);
+  };
+
   const handleCreateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSheetId || !lotNumber) return;
@@ -295,7 +311,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       let category: StatusFilter = 'registered';
       if (['APPROVED', 'REJECTED'].includes(b.status)) category = 'completed';
       else if (['ON_HOLD', 'hold'].includes(b.status)) category = 'onhold';
-      else if (['OPERATOR_APPROVED', 'SUPERVISOR_IN_PROGRESS'].includes(b.status)) category = 'supervisor';
+      else if (['OPERATOR_APPROVED', 'OPERATOR_REJECTED', 'SUPERVISOR_IN_PROGRESS'].includes(b.status)) category = 'supervisor';
       else if (['OPERATOR_IN_PROGRESS', 'op_progress'].includes(b.status)) category = 'operator';
 
       return {
@@ -346,8 +362,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const view = useMemo(() => {
     const lotsAll = ws?.lots ?? [];
     const users = ws?.users ?? [];
-    const f = from ? Date.parse(`${from}T00:00:00`) : -Infinity;
-    const t = to ? Date.parse(`${to}T23:59:59`) : Infinity;
+    // No dates picked: today only.
+    const today = isoDay(new Date());
+    const fromD = from || (to ? '' : today);
+    const toD = to || (from ? '' : today);
+    const f = fromD ? Date.parse(`${fromD}T00:00:00`) : -Infinity;
+    const t = toD ? Date.parse(`${toD}T23:59:59.999`) : Infinity;
     const inPeriod = (d: number | null) => d != null && d >= f && d <= t;
     const opAt = (l: Lot) => ms(l.op?.at);
     const supAt = (l: Lot) => ms(l.sup?.at);
@@ -371,7 +391,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).slice(-10);
     const itemRows: BarRow[] = days.map((k) => ({
       label: dLbl(k), v: byDay[k].items,
-      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} parts in ${plural(byDay[k].lots, 'lot')}`,
+      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} part items in ${plural(byDay[k].lots, 'lot')}`,
     }));
 
     // pipeline (all lots, right now)
@@ -421,6 +441,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return { lots, items, bad, done, wait, insp, days, itemRows, pipe, ptot, rev, ap, rj, spots, spotNg, dsum, top, fmx, checkName, att, opRows, supRows };
   }, [ws, from, to]);
 
+  // 25 rows per page (hooks must run before the early return below).
+  const lotsPg = usePagination(displayedLots, `${selectedStatus}|${searchQuery}`);
+  const attPg = usePagination(view.att, `${from}|${to}`);
+
   if (isLoading) {
     return (
       <div className="sv-page dzpage">
@@ -449,12 +473,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <div className="sv-page dzpage" ref={rootRef}>
       {/* ── Title + period (reference sv-hello + admPeriodBar) ── */}
       <div className="sv-hello">
-        <h2>Team overview</h2>
+        <div>
+          <h2>Team Overview</h2>
+          {/* Today's date, e.g. "9 Dec, 2026" */}
+          <p className="sub dz-today">{(() => { const d = new Date(); return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}, ${d.getFullYear()}`; })()}</p>
+        </div>
         <div className="drange">
           <label htmlFor="afrom" className="sub">From</label>
           <DateField id="afrom" label="From date" value={from} max={to || undefined} onChange={setFrom} />
           <label htmlFor="ato" className="sub">to</label>
           <DateField id="ato" label="To date" value={to} min={from || undefined} onChange={setTo} />
+          {hasRange && <button type="button" className="linkbtn" onClick={() => { setFrom(''); setTo(''); }}>Clear</button>}
         </div>
       </div>
 
@@ -467,7 +496,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ── Scan card (reference scanBar) ── */}
       <div className="home-top dashscan">
-        <button type="button" className="scancard" onClick={() => { setScanErr(''); setCamOpen(true); }} aria-label="Scan a barcode with the camera">
+        <button type="button" className="scancard" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} aria-label="Scan a barcode with the camera">
           <span className="beam" aria-hidden="true"><span /></span>
           <span>
             <span className="ready"><i />Ready to scan</span>
@@ -489,6 +518,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button type="submit" className="btn primary" disabled={scanBusy}>Open</button>
           </form>
           {scanErr && <p className="err scanerr">{scanErr}</p>}
+          <div className="dz-scanacts">
+            <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
+            <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
+          </div>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void handlePhoto(file);
+            }}
+          />
         </div>
       </div>
 
@@ -500,7 +545,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <span className="dz-ks">{v.insp.length} being inspected now</span>
         </div>
         <div className="dz-kpi">
-          <span className="dz-kl">Parts checked</span>
+          <span className="dz-kl">Part items checked</span>
           <b>{v.items.toLocaleString('en-IN')}</b>
           <span className="dz-ks">{v.bad} bad part{v.bad === 1 ? '' : 's'} found</span>
         </div>
@@ -520,10 +565,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="dz-row">
         <section className="dz-card">
           <div className="dz-h">
-            <h3>Parts inspected per day</h3>
+            <h3>Part items inspected per day</h3>
             <span className="sub">Last {v.days.length} working day{v.days.length === 1 ? '' : 's'}</span>
           </div>
-          <VBars rows={v.itemRows} aria="Parts inspected per day" empty="No inspections in this period." />
+          <VBars rows={v.itemRows} aria="Part items inspected per day" empty="No inspections in this period." />
         </section>
         <section className="dz-card">
           <div className="dz-h">
@@ -551,7 +596,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <section className="dz-card">
           <div className="dz-h">
             <h3>Lot pipeline</h3>
-            <span className="sub">All lots, right now</span>
           </div>
           <div className="dz-stack" role="img" aria-label="Lots by status">
             {v.pipe.some((p) => p.v)
@@ -569,7 +613,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <section className="dz-card">
           <div className="dz-h">
             <h3>Supervisor decisions</h3>
-            <span className="sub">On parts the operator marked bad</span>
           </div>
           <div className="dz-stack" role="img" aria-label="Supervisor decisions">
             {v.ap > 0 && <i className="p-done" style={{ flex: v.ap }} data-tip={`Approved: ${v.ap}`} />}
@@ -589,24 +632,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <section className="dz-card">
         <div className="dz-h">
           <h3>Needs attention</h3>
-          <span className="sub">{v.att.length ? `${v.att.length} item${v.att.length > 1 ? 's' : ''}. Tap a row to open the lot.` : 'All clear'}</span>
+          <span className="sub">{v.att.length ? `${v.att.length} item${v.att.length > 1 ? 's' : ''}` : 'All clear'}</span>
         </div>
         {v.att.length ? (
-          <table className="vt dz-t">
+          <table className="vt dz-t ctable">
             <thead><tr><th>Lot barcode</th><th>Issue</th><th>Details</th><th>Status</th></tr></thead>
             <tbody>
-              {v.att.map(({ l, iss, cls, d }, i) => (
+              {attPg.pageItems.map(({ l, iss, cls, d }, i) => (
                 <tr key={`${l.id}-${i}`} className="click" onClick={() => onSelectBatch(l.id)}>
-                  <td><span className="mono">{l.code}</span><div className="sub">{l.name}</div></td>
-                  <td><span className={`pill ${cls} sm`}>{iss}</span></td>
-                  <td className="sub">{d}</td>
-                  <td><span className={`pill ${ST_CLS[l.status]}`}>{ST_LBL[l.status]}</span></td>
+                  <td className="ct-h"><span className="mono">{l.code}</span><div className="sub">{l.name}</div></td>
+                  <td data-label="Issue"><span className={`pill ${cls} sm`}>{iss}</span></td>
+                  <td className="sub" data-label="Details">{d}</td>
+                  <td data-label="Status"><span className={`pill ${ST_CLS[l.status]}`}>{ST_LBL[l.status]}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         ) : (
           <p className="sub dz-empty">No lots need your attention.</p>
+        )}
+        {v.att.length > 0 && (
+          <Pager page={attPg.page} pages={attPg.pages} total={attPg.total} from={attPg.from} to={attPg.to} onPage={attPg.setPage} />
         )}
       </section>
 
@@ -617,17 +663,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <h3>Operators</h3>
             <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
           </div>
-          <table className="vt dz-t">
-            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Parts</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
+          <table className="vt dz-t ctable">
+            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Part items</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
             <tbody>
               {v.opRows.length ? v.opRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
-                  <td><b>{r.n}</b></td>
-                  <td className="n">{r.lots}</td>
-                  <td className="n">{r.items.toLocaleString('en-IN')}</td>
-                  <td className="n">{r.bad}</td>
-                  <td><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
-                  <td>{r.cur ? <span className="pill info sm">{doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
+                  <td className="ct-h"><b>{r.n}</b></td>
+                  <td className="n" data-label="Lots">{r.lots}</td>
+                  <td className="n" data-label="Part items">{r.items.toLocaleString('en-IN')}</td>
+                  <td className="n" data-label="Bad">{r.bad}</td>
+                  <td data-label="Bad rate"><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
+                  <td data-label="Now">{r.cur ? <span className="pill info sm">{doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
                 </tr>
               )) : <tr><td colSpan={6} className="sub">No operators yet.</td></tr>}
             </tbody>
@@ -638,16 +684,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <h3>Supervisors</h3>
             <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
           </div>
-          <table className="vt dz-t">
+          <table className="vt dz-t ctable">
             <thead><tr><th>Name</th><th className="n">Lots reviewed</th><th className="n">Approved</th><th className="n">Rejected</th><th className="n">Out of spec</th></tr></thead>
             <tbody>
               {v.supRows.length ? v.supRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
-                  <td><b>{r.n}</b></td>
-                  <td className="n">{r.lots}</td>
-                  <td className="n">{r.ap}</td>
-                  <td className="n">{r.rj}</td>
-                  <td className="n">{r.oos}</td>
+                  <td className="ct-h"><b>{r.n}</b></td>
+                  <td className="n" data-label="Lots reviewed">{r.lots}</td>
+                  <td className="n" data-label="Approved">{r.ap}</td>
+                  <td className="n" data-label="Rejected">{r.rj}</td>
+                  <td className="n" data-label="Out of spec">{r.oos}</td>
                 </tr>
               )) : <tr><td colSpan={5} className="sub">No supervisors yet.</td></tr>}
             </tbody>
@@ -658,7 +704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* ── Lots (existing admin functions: new batch, print label, PDF report) ── */}
       <section className="dz-card dz-lots">
         <div className="dz-h">
-          <h3>Lots</h3>
+          <h3>Lots <span className="dz-count">{allLots.length} total</span></h3>
           <button
             type="button"
             onClick={() => {
@@ -670,7 +716,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             className="btn primary dz-newbatch"
           >
             <Plus className="w-4 h-4" />
-            New batch
+            New Lot
           </button>
         </div>
         <div className="sv-tools">
@@ -695,14 +741,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         <div className="tbl">
-          <table className="vt sv-table">
+          <table className="vt sv-table ctable">
             <thead>
               <tr>
                 <th>Lot barcode</th>
                 <th>Part no.</th>
                 <th>Operator</th>
                 <th>Supervisor</th>
-                <th className="n">Items</th>
+                <th className="n">Part items</th>
                 <th className="n">Bad</th>
                 <th>Status</th>
                 <th>Updated</th>
@@ -721,44 +767,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </td>
                 </tr>
               ) : (
-                displayedLots.map((lot) => (
+                lotsPg.pageItems.map((lot) => (
                   <tr key={lot.batch_id} onClick={() => onSelectBatch(lot.batch_id)} className="click">
-                    <td>
+                    <td className="ct-h">
                       <span className="mono">{lot.lot_number}</span>
                       <div className="sub">{lot.lot_name}</div>
                     </td>
-                    <td>
+                    <td data-label="Part no.">
                       <span className="mono">{lot.part_no}</span>
                       <div className="sub">{lot.part_name}</div>
                     </td>
-                    <td>{lot.operator_name}</td>
-                    <td>{lot.supervisor_name}</td>
-                    <td className="n">{lot.lot_quantity}</td>
-                    <td className={`n ${typeof lot.ng_count === 'number' && lot.ng_count > 0 ? 'ngc' : ''}`}>
+                    <td data-label="Operator">{lot.operator_name}</td>
+                    <td data-label="Supervisor">{lot.supervisor_name}</td>
+                    <td className="n" data-label="Part items">{lot.lot_quantity}</td>
+                    <td data-label="Bad" className={`n ${typeof lot.ng_count === 'number' && lot.ng_count > 0 ? 'ngc' : ''}`}>
                       {typeof lot.ng_count === 'number' ? lot.ng_count : '—'}
                     </td>
-                    <td>
+                    <td data-label="Status">
                       {statusPill(lot.status_category)}
                       {lot.rev > 1 && <> <span className="pill neutral sm">Rev {lot.rev}</span></>}
                     </td>
-                    <td className="sub nowrap">{lot.updated_short}</td>
+                    <td className="sub nowrap" data-label="Updated">{lot.updated_short}</td>
                     <td className="acts" onClick={(e) => e.stopPropagation()}>
                       <button type="button" onClick={() => onSelectBatch(lot.batch_id)} className="ibtn" title="Open checksheet" aria-label={`Open checksheet for ${lot.lot_number}`}>
                         <ExternalLink className="w-4 h-4" />
                       </button>
-                      <button type="button" onClick={() => setPrintSheetId(lot.sheet_id)} className="ibtn" title="Print label" aria-label={`Print label for ${lot.lot_number}`}>
-                        <Printer className="w-4 h-4" />
-                      </button>
-                      <a
-                        href={getExportUrl(lot.batch_id, 'pdf')}
-                        download
-                        onClick={(e) => handleReportDownloadClick(e, () => downloadBatchReport(lot.batch_id, 'pdf'))}
-                        className="ibtn"
-                        title="Download PDF report"
-                        aria-label={`Download PDF report for ${lot.lot_number}`}
-                      >
-                        <Download className="w-4 h-4" />
-                      </a>
+                      {lot.status_category === 'registered' || lot.status_category === 'operator' ? (
+                        // No report yet: the lot is not scanned, or the operator is still inspecting it.
+                        <button
+                          type="button"
+                          className="ibtn"
+                          style={{ opacity: 0.4, cursor: 'not-allowed' }}
+                          title={lot.status_category === 'registered'
+                            ? 'Report cannot be downloaded: this lot is not yet scanned.'
+                            : 'Report cannot be downloaded: this lot is still with the operator.'}
+                          aria-label={`Report for ${lot.lot_number} cannot be downloaded yet`}
+                          onClick={() => window.alert(lot.status_category === 'registered'
+                            ? 'The report cannot be downloaded because this lot is not yet scanned.'
+                            : 'The report cannot be downloaded because this lot is still with the operator.')}
+                        >
+                          <Download className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <a
+                          href={getExportUrl(lot.batch_id, 'pdf')}
+                          download
+                          onClick={(e) => handleReportDownloadClick(e, () => downloadBatchReport(lot.batch_id, 'pdf'))}
+                          className="ibtn"
+                          title="Download PDF report"
+                          aria-label={`Download PDF report for ${lot.lot_number}`}
+                        >
+                          <Download className="w-4 h-4" />
+                        </a>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -767,20 +828,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </table>
         </div>
 
-        <div className="lotfoot">
-          <span>Tap a row to open its checksheet.</span>
-          {allLots.length > 0 && <span>{allLots.length} total {allLots.length === 1 ? 'lot' : 'lots'}</span>}
-        </div>
+        <Pager page={lotsPg.page} pages={lotsPg.pages} total={lotsPg.total} from={lotsPg.from} to={lotsPg.to} onPage={lotsPg.setPage} />
       </section>
 
-      {/* ── New batch modal ── */}
+      {/* ── New lot modal ── */}
       {isNewBatchOpen && (
         <>
           <div className="modal-bg" />
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="nb-title">
             <form onSubmit={handleCreateBatch}>
               <div className="modal-h">
-                <h3 id="nb-title">New batch</h3>
+                <h3 id="nb-title">New Lot</h3>
                 <button type="button" className="ghost" onClick={() => setIsNewBatchOpen(false)} aria-label="Close">✕</button>
               </div>
               <div className="modal-b">
@@ -824,16 +882,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span className="grow" />
                 <button type="button" onClick={() => setIsNewBatchOpen(false)} className="btn">Cancel</button>
                 <button type="submit" disabled={isCreating || !selectedSheetId || !lotNumber} className="btn primary">
-                  {isCreating ? 'Creating…' : 'Create batch'}
+                  {isCreating ? 'Creating…' : 'Create lot'}
                 </button>
               </div>
             </form>
           </div>
         </>
-      )}
-
-      {printSheetId && (
-        <PrintLabelModal isOpen={!!printSheetId} sheetId={printSheetId} onClose={() => setPrintSheetId(null)} />
       )}
 
       {camOpen && (

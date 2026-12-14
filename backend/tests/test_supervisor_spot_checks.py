@@ -32,7 +32,7 @@ from backend.app import models
 from backend.app.auth import create_access_token, hash_password
 from backend.app.database import get_db
 from backend.app.db_base import Base
-from backend.app.routes import supervisor_routes
+from backend.app.routes import batch_routes, supervisor_routes
 
 
 def build(pieces, with_dimension=True, spots=None):
@@ -65,6 +65,7 @@ def build(pieces, with_dimension=True, spots=None):
 
     app = FastAPI()
     app.include_router(supervisor_routes.router)
+    app.include_router(batch_routes.router)
 
     def _db():
         d = Session()
@@ -189,3 +190,75 @@ def test_a_template_can_ask_for_a_single_spot_check():
     spot(client, hdr, "2")
     reading(client, hdr, items, "2")
     assert sign(client, hdr).status_code == 200
+
+
+# ---- Spot checks are mandatory on every route that finishes a lot, not only Save ----
+
+def three_measured_spots(client, hdr, items):
+    for col in "345":
+        assert spot(client, hdr, col).status_code == 200
+        assert reading(client, hdr, items, col).status_code == 200
+
+
+def test_the_older_review_call_cannot_approve_without_spot_checks():
+    client, hdr, items, Session = build(5)
+    for decision in ("APPROVE", "REJECT", "HOLD"):
+        r = client.post("/api/supervisor/batches/1/review", headers=hdr,
+                        json={"decision": decision, "hold_reason": "Other", "hold_note": "waiting"})
+        assert r.status_code == 422 and "0 of 3" in r.json()["detail"], (decision, r.text)
+    db = Session()
+    assert db.query(models.InspectionBatch).one().status != "APPROVED"
+    db.close()
+
+
+def test_the_older_review_call_works_once_the_spot_checks_are_done():
+    client, hdr, items, Session = build(5)
+    three_measured_spots(client, hdr, items)
+    r = client.post("/api/supervisor/batches/1/review", headers=hdr, json={"decision": "APPROVE"})
+    assert r.status_code == 200, r.text
+
+
+def test_no_report_preview_without_spot_checks():
+    client, hdr, items, _ = build(5)
+    r = client.get("/api/supervisor/lots/1/report.pdf", headers=hdr)
+    assert r.status_code == 422 and "0 of 3" in r.json()["detail"]["message"], r.text
+    three_measured_spots(client, hdr, items)
+    r = client.get("/api/supervisor/lots/1/report.pdf", headers=hdr)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf", r.text
+
+
+def _put_on_hold(Session):
+    db = Session()
+    b = db.query(models.InspectionBatch).one()
+    b.status = "ON_HOLD"
+    db.commit()
+    db.close()
+
+
+def test_releasing_a_hold_cannot_approve_or_reject_without_spot_checks():
+    client, hdr, items, Session = build(5)
+    _put_on_hold(Session)
+    for outcome in ("approve", "reject"):
+        r = client.post("/api/batches/1/release-hold", headers=hdr, json={"outcome": outcome, "release_note": "checked"})
+        assert r.status_code == 422 and "0 of 3" in r.json()["detail"], (outcome, r.text)
+    db = Session()
+    assert db.query(models.InspectionBatch).one().status == "ON_HOLD"
+    db.close()
+
+
+def test_releasing_a_hold_for_reinspection_needs_no_spot_checks():
+    client, hdr, items, Session = build(5)
+    _put_on_hold(Session)
+    r = client.post("/api/batches/1/release-hold", headers=hdr, json={"outcome": "reinspect", "release_note": "redo"})
+    assert r.status_code == 200, r.text
+
+
+def test_releasing_a_hold_approves_once_the_spot_checks_are_done():
+    client, hdr, items, Session = build(5)
+    three_measured_spots(client, hdr, items)
+    _put_on_hold(Session)
+    r = client.post("/api/batches/1/release-hold", headers=hdr, json={"outcome": "approve", "release_note": "checked"})
+    assert r.status_code == 200, r.text
+    db = Session()
+    assert db.query(models.InspectionBatch).one().status == "APPROVED"
+    db.close()

@@ -1,4 +1,5 @@
 import React from 'react';
+import { clearanceLabel } from '../../lib/terms';
 import type { Lot } from '../data';
 import { protoTime, shortName, shortTime } from '../logic/format';
 
@@ -13,8 +14,8 @@ export const LotBar: React.FC<{ lot: Lot; onBack: () => void }> = ({ lot: L, onB
       <div><small>Lot barcode</small><b className="mono">{L.code}</b></div>
     </div>
     <div className="lb-f"><small>Operator</small><b>{L.op?.by ? shortName(L.op.by.name) : '—'}</b></div>
-    <div className="lb-f"><small>Items</small><b>{L.qty}</b></div>
-    <div className="lb-f wide"><small>Operator clearance</small><b>{L.clearance ? L.clearance.d : '—'}</b></div>
+    <div className="lb-f"><small>Part items</small><b>{L.qty}</b></div>
+    <div className="lb-f wide"><small>Operator clearance</small><b>{L.clearance ? clearanceLabel(L.clearance.d) : '—'}</b></div>
     <div className="lb-f"><small>Submitted</small><b>{L.op ? shortTime(protoTime(L.op.at)) : '—'}</b></div>
   </div>
 );

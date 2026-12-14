@@ -176,7 +176,7 @@ export const OnTheFlyRegisterModal: React.FC<OnTheFlyRegisterModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
+              className="flex-1 py-2 bg-ls-primary text-[color:var(--on-primary)] hover:brightness-110 font-semibold rounded-lg flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-50"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span>{isSubmitting ? 'Registering...' : 'Register Batch'}</span>
