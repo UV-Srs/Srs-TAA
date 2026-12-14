@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import threading
 from urllib.parse import urlparse, parse_qs
 from typing import Optional, Dict, Any, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,21 +22,24 @@ router = APIRouter(prefix="/api/qr", tags=["QR & Barcode Engine"])
 
 # File-backed pending scan store — polling fallback when WebSocket isn't connected
 _PENDING_FILE = pathlib.Path(UPLOAD_DIR) / "pending_scans.json"
+_PENDING_LOCK = threading.Lock()
 
 def _load_pending() -> dict:
-    try:
-        if _PENDING_FILE.exists():
-            return json.loads(_PENDING_FILE.read_text())
-    except Exception:
-        pass
-    return {}
+    with _PENDING_LOCK:
+        try:
+            if _PENDING_FILE.exists():
+                return json.loads(_PENDING_FILE.read_text())
+        except Exception:
+            pass
+        return {}
 
 def _save_pending(data: dict):
-    try:
-        _PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _PENDING_FILE.write_text(json.dumps(data))
-    except Exception:
-        pass
+    with _PENDING_LOCK:
+        try:
+            _PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _PENDING_FILE.write_text(json.dumps(data))
+        except Exception:
+            pass
 
 def parse_scan_code(raw: str) -> Tuple[str, str]:
     """
