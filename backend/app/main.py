@@ -34,6 +34,10 @@ from backend.app.routes import (
     batch_routes,
     notification_routes,
     quota_routes,
+    lots_routes,
+    dashboard_routes,
+    supervisor_lists_routes,
+    admin_lists_routes,
 )
 
 def init_db():
@@ -248,6 +252,10 @@ app.include_router(sync_routes.router)
 app.include_router(batch_routes.router)
 app.include_router(notification_routes.router)
 app.include_router(quota_routes.router)
+app.include_router(lots_routes.router)
+app.include_router(dashboard_routes.router)
+app.include_router(supervisor_lists_routes.router)
+app.include_router(admin_lists_routes.router)
 
 @app.get("/api/health")
 def health_check():

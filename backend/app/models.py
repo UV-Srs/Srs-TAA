@@ -1,7 +1,7 @@
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Text, Boolean, DateTime, Date,
-    ForeignKey, Float, JSON, UniqueConstraint
+    ForeignKey, Float, JSON, UniqueConstraint, Index, text as sql_text
 )
 from sqlalchemy.orm import relationship
 from backend.app.db_base import Base
@@ -14,7 +14,7 @@ class User(Base):
     employee_id = Column(String(50), unique=True, nullable=True, index=True)
     full_name = Column(String(150), nullable=False)
     password_hash = Column(Text, nullable=False)
-    role = Column(String(20), nullable=False)  # 'admin', 'supervisor', 'operator'
+    role = Column(String(20), nullable=False)  # 'super_admin', 'admin', 'supervisor', 'operator'
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -24,6 +24,12 @@ class User(Base):
     decisions = relationship("InspectionDecision", back_populates="user")
     attachments = relationship("InspectionAttachment", back_populates="user")
     notifications = relationship("InAppNotification", back_populates="user", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        # At most one Super Admin account (migration 0011).
+        Index("uq_users_one_super_admin", "role", unique=True,
+              postgresql_where=sql_text("role = 'super_admin'"), sqlite_where=sql_text("role = 'super_admin'")),
+    )
 
 class SheetTemplate(Base):
     __tablename__ = "sheet_templates"
@@ -55,6 +61,12 @@ class SheetTemplate(Base):
     # Relationships
     control_items = relationship("TemplateControlItem", back_populates="template", cascade="all, delete-orphan", order_by="TemplateControlItem.display_order")
     batches = relationship("InspectionBatch", back_populates="template", cascade="all, delete-orphan")
+    # Who created the template (read-only link; the database clears it if that user is deleted).
+    creator = relationship("User", foreign_keys=[created_by], viewonly=True)
+
+    @property
+    def created_by_name(self):
+        return self.creator.full_name if self.creator else None
 
 class TemplateControlItem(Base):
     __tablename__ = "template_control_items"

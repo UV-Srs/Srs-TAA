@@ -1,17 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, getCsvExportUrl, downloadCsvReport, handleReportDownloadClick } from '../api';
-import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
-import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
-import { lotTs } from '../supervisor/logic/rules';
+import React, { useState } from 'react';
+import { getCsvExportUrl, downloadCsvReport, handleReportDownloadClick, findLotByCode, type LotRow, type LotStatus } from '../api';
 import { protoTime, shortName, shortTime } from '../supervisor/logic/format';
 import '../admin/lots.css';
-import { Pager, usePagination } from '../components/Pager';
+import { Pager, LOTS_PAGE_SIZE } from '../components/Pager';
+import { useServerLots } from '../components/useServerLots';
 import { Download, Plus } from 'lucide-react';
 
 /**
  * Admin Lots page, as the reference design's admLots(): every lot in one table with search
  * (barcode or name), part number and status filters. Tapping a row opens that lot.
- * Data: /api/supervisor/workspace (read-only), refreshed live.
+ * Data: GET /api/lots, one page at a time (filtered, searched and sorted on the server), refreshed live.
  */
 interface AdminLotsProps {
   onOpenLot: (batchId: number) => void;
@@ -19,60 +17,21 @@ interface AdminLotsProps {
   onNewLot?: () => void;
 }
 
-const ST_LBL: Record<ProtoStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
-const ST_CLS: Record<ProtoStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
+const ST_LBL: Record<LotStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
+const ST_CLS: Record<LotStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
 
 export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => {
-  const [ws, setWs] = useState<Workspace | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [part, setPart] = useState('');
-  const [stat, setStat] = useState<'' | ProtoStatus>('');
-  const seq = useRef(0);
+  const [stat, setStat] = useState<'' | LotStatus>('');
 
-  const load = async (silent = false) => {
-    const my = ++seq.current;
-    try {
-      if (!silent) { setIsLoading(true); setErr(null); }
-      const data = await apiRequest<Workspace>('/api/supervisor/workspace');
-      if (my === seq.current) setWs(data);
-    } catch (e: any) {
-      if (!silent && my === seq.current) setErr(e?.message || 'Could not load the lots.');
-    } finally {
-      if (!silent && my === seq.current) setIsLoading(false);
-    }
-  };
+  const { data, rows, loading, error, pager } = useServerLots({ q, part, status: stat, sort: 'updated' }, LOTS_PAGE_SIZE);
+  const parts = data?.part_numbers ?? [];
 
-  useEffect(() => {
-    load();
-    let timer: number | undefined;
-    const soon = () => { window.clearTimeout(timer); timer = window.setTimeout(() => load(true), 600); };
-    const unsubs = [onBatchCreated(soon), onBatchUpdated(soon), onCellUpdated(soon), onSheetUpdated(soon)];
-    const poll = window.setInterval(() => { if (!document.hidden) load(true); }, 30000);
-    return () => { window.clearTimeout(timer); window.clearInterval(poll); unsubs.forEach((u) => u()); };
-  }, []);
-
-  const tplOf = (l: Lot) => ws?.templates[l.sheetId]?.sheet;
-  const parts = useMemo(
-    () => [...new Set((ws?.lots ?? []).map((l) => ws?.templates[l.sheetId]?.sheet.part || '').filter(Boolean))],
-    [ws],
-  );
-
-  const list = useMemo(() => {
-    const qq = q.trim().toUpperCase();
-    let l = (ws?.lots ?? []).slice();
-    if (stat) l = l.filter((x) => x.status === stat);
-    if (part) l = l.filter((x) => tplOf(x)?.part === part);
-    if (qq) l = l.filter((x) => x.code.toUpperCase().includes(qq) || x.name.toUpperCase().includes(qq));
-    return l.sort((a, b) => lotTs(b) - lotTs(a));
-  }, [ws, q, part, stat]);
-  const pg = usePagination(list, `${q}|${part}|${stat}`);
-
-  const ngOf = (l: Lot) => l.parts.filter((p) => p && p.r === 'NG').length;
-  const opName = (l: Lot) => shortName((l.op?.by ?? l.opBy)?.name) || '—';
-  const supName = (l: Lot) => shortName((l.sup?.by ?? l.lockBy)?.name) || '—';
-  const updated = (l: Lot) => shortTime(protoTime(l.sup?.at || l.op?.at || l.date));
+  const opName = (l: LotRow) => shortName(l.operator) || '—';
+  const supName = (l: LotRow) => shortName(l.supervisor) || '—';
+  // Latest change to the lot, or when it was created; the table is sorted by this, newest first.
+  const updated = (l: LotRow) => shortTime(protoTime(l.updated_at || l.date));
 
   return (
     <div className="sv-page adm-lotspage">
@@ -103,9 +62,9 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
           placeholder="Search or scan barcode"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
+          onKeyDown={async (e) => {
             if (e.key === 'Enter') {
-              const hit = (ws?.lots ?? []).find((l) => l.code.toUpperCase() === q.trim().toUpperCase());
+              const hit = await findLotByCode(q).catch(() => null);
               if (hit) onOpenLot(hit.id);
             }
           }}
@@ -116,13 +75,13 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
           <option value="">All part numbers</option>
           {parts.map((pn) => <option key={pn} value={pn}>{pn}</option>)}
         </select>
-        <select value={stat} onChange={(e) => setStat(e.target.value as '' | ProtoStatus)} aria-label="Filter by status">
+        <select value={stat} onChange={(e) => setStat(e.target.value as '' | LotStatus)} aria-label="Filter by status">
           <option value="">All statuses</option>
-          {(Object.keys(ST_LBL) as ProtoStatus[]).map((k) => <option key={k} value={k}>{ST_LBL[k]}</option>)}
+          {(Object.keys(ST_LBL) as LotStatus[]).map((k) => <option key={k} value={k}>{ST_LBL[k]}</option>)}
         </select>
       </div>
 
-      {err && <div className="errmsg">{err}</div>}
+      {error && <div className="errmsg">{error}</div>}
 
       <div className="sv-card flush">
         <table className="vt sv-table ctable">
@@ -139,27 +98,27 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
             </tr>
           </thead>
           <tbody>
-            {isLoading ? (
+            {loading && !data ? (
               <tr><td colSpan={8} className="sub" style={{ padding: 22, textAlign: 'center' }}>Loading lots…</td></tr>
-            ) : list.length === 0 ? (
+            ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={8} className="sub" style={{ padding: 22, textAlign: 'center' }}>
-                  {q.trim() ? `No lot matches “${q.trim().toUpperCase()}”.` : (ws?.lots.length ? 'No lots with this status.' : 'No lots yet.')}
+                  {q.trim() ? `No lot matches “${q.trim().toUpperCase()}”.` : (data?.total_all ? 'No lots with this status.' : 'No lots yet.')}
                 </td>
               </tr>
             ) : (
-              pg.pageItems.map((x) => (
+              rows.map((x) => (
                 <tr key={x.id} className="click" onClick={() => onOpenLot(x.id)}>
                   <td className="ct-h"><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
-                  <td data-label="Part no."><span className="mono">{tplOf(x)?.part || '—'}</span><div className="sub">{tplOf(x)?.partName || ''}</div></td>
+                  <td data-label="Part no."><span className="mono">{x.part_no || '—'}</span><div className="sub">{x.part_name || ''}</div></td>
                   <td data-label="Operator">{opName(x)}</td>
                   <td data-label="Supervisor">{supName(x)}</td>
                   <td className="n" data-label="Part items">{x.qty}</td>
-                  <td className="n" data-label="Bad">{x.status === 'registered' ? '—' : ngOf(x)}</td>
+                  <td className="n" data-label="Bad">{x.status === 'registered' ? '—' : x.operator_ng}</td>
                   <td data-label="Status">
                     <span className={`pill ${ST_CLS[x.status]}`}>{ST_LBL[x.status]}</span>
                     {x.rev > 1 && <> <span className="pill neutral sm">Rev {x.rev}</span></>}
-                    {x.returnNote && x.status === 'supervisor' && <div><span className="pill ng sm">Reopened</span></div>}
+                    {x.reopened && <div><span className="pill ng sm">Reopened</span></div>}
                   </td>
                   <td className="sub" data-label="Updated">{updated(x)}</td>
                 </tr>
@@ -167,7 +126,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
             )}
           </tbody>
         </table>
-        <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
+        <Pager {...pager} />
       </div>
     </div>
   );

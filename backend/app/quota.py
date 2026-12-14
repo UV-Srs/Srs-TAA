@@ -32,6 +32,7 @@ def resets_at(now: Optional[datetime] = None) -> datetime:
 
 def action_for(user: User, creating: bool = False) -> Optional[str]:
     """Which daily limit applies to this user for this act, or None when the act is not limited."""
+    # Only the Admin creates lots. The Super Admin creates none and opens lots freely: no limit applies.
     if user.role == "admin":
         return CREATE if creating else None
     if user.role in ("operator", "supervisor"):

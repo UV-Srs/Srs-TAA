@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, InspectionBatch, QRResolveResult } from './types';
-import { getCurrentStoredUser, logoutUser, fetchBatches, fetchProgressDashboard, startInspectionFromTemplate, fetchPendingScan, apiRequest, openBatchWorkflow } from './api';
+import { User, QRResolveResult } from './types';
+import { getCurrentStoredUser, logoutUser, startInspectionFromTemplate, fetchPendingScan, apiRequest, openBatchWorkflow, findBatchByCode, fetchDashPipeline } from './api';
+import { useLiveFetch } from './components/useLiveFetch';
 import { onBatchCreated, onBatchUpdated, onSheetUpdated, onScanNotFound, liveSync } from './liveSync';
 import { guardedNavigate } from './lib/navGuard';
+import { isAdminRole, isSuperAdmin, canCreateLotsAndTemplates } from './lib/roles';
 import { Header } from './components/Header';
 import { UniversalScanBar } from './components/UniversalScanBar';
 import { Sidebar } from './components/Sidebar';
@@ -55,19 +57,22 @@ export const App: React.FC = () => {
   const [currentBatchId, setCurrentBatchId] = useState<number | null>(null);
   // Admin Lots tab: false = the list of all lots, true = one lot's checksheet.
   const [lotDetail, setLotDetail] = useState<boolean>(false);
-  const [batches, setBatches] = useState<InspectionBatch[]>([]);
+  // Bumped when lots changed (opened, submitted): screens that list lots reload. No lot list is kept here.
+  const [refreshKey, setRefreshKey] = useState(0);
   // Phones: operators inspect directly; they can opt into "phone as scanner for a desktop" mode
   const [phoneScannerMode, setPhoneScannerMode] = useState<boolean>(false);
-  const [progressSummary, setProgressSummary] = useState<any>(null);
   const [isCreateBatchOpen, setIsCreateBatchOpen] = useState<boolean>(false);
   const [createBatchCode, setCreateBatchCode] = useState<string>('');
   const [createBatchSheetId, setCreateBatchSheetId] = useState<string>('');
   const [createBatchLinkBarcode, setCreateBatchLinkBarcode] = useState<string>('');
 
+  // Admin / Super Admin left nav "On hold" badge: lot counts by status from the server.
+  const pipelineQ = useLiveFetch(() => fetchDashPipeline(), `pipeline|${refreshKey}`, isAdminRole(currentUser?.role));
+
   // Admin portal: the nav and the page scroll below the sticky header, so the page area needs the
   // header's real height (--hdr, used by the reference CSS). Measured, so it stays right if it wraps.
   const admRootRef = useRef<HTMLDivElement | null>(null);
-  const isAdminLayout = currentUser?.role === 'admin' && !isPhoneScreen;
+  const isAdminLayout = isAdminRole(currentUser?.role) && !isPhoneScreen;
   useEffect(() => {
     const root = admRootRef.current;
     const header = root?.querySelector<HTMLElement>('[data-adm-header]');
@@ -98,6 +103,8 @@ export const App: React.FC = () => {
       .finally(() => setAuthChecked(true));
   }, []);
   const handleOpenCreateBatch = (code = '', sheetId = '', linkBarcode = '') => {
+    // The Super Admin views lots but does not create them.
+    if (!canCreateLotsAndTemplates(currentUser?.role)) return;
     setCreateBatchCode(code);
     setCreateBatchSheetId(sheetId);
     setCreateBatchLinkBarcode(linkBarcode);
@@ -124,7 +131,7 @@ export const App: React.FC = () => {
 
     // SCAN_NOT_FOUND: phone scanned an unregistered barcode — open CreateBatchModal on desktop
     const unsub4 = onScanNotFound((data) => {
-      if (currentUser.role === 'admin' && !isMobileDevice()) {
+      if (canCreateLotsAndTemplates(currentUser.role) && !isMobileDevice()) {
         handleOpenCreateBatch(data.raw_code, '', data.raw_code);
       }
     });
@@ -147,7 +154,7 @@ export const App: React.FC = () => {
       try {
         const scan = await fetchPendingScan();
         if (!scan) return;
-        if (scan.type === 'SCAN_NOT_FOUND' && currentUser.role === 'admin') {
+        if (scan.type === 'SCAN_NOT_FOUND' && canCreateLotsAndTemplates(currentUser.role)) {
           handleOpenCreateBatch(scan.raw_code, '', scan.raw_code);
         }
       } catch {}
@@ -155,23 +162,8 @@ export const App: React.FC = () => {
     return () => clearInterval(interval);
   }, [currentUser]);
 
-  const loadBatches = async () => {
-    try {
-      const bList = await fetchBatches();
-      setBatches(bList);
-      // Operators start on their home screen, so don't auto-open the first batch for them
-      if (bList.length > 0 && !currentBatchId && currentUser?.role !== 'operator') {
-        setCurrentBatchId(bList[0].batch_id);
-      }
-
-      if (currentUser?.role === 'admin') {
-        const prog = await fetchProgressDashboard();
-        setProgressSummary(prog?.summary || null);
-      }
-    } catch (err) {
-      console.warn('Failed to load batch list:', err);
-    }
-  };
+  // Lists load their own pages from the server; this only tells them to reload.
+  const loadBatches = async () => { setRefreshKey((k) => k + 1); };
 
   // Clear the open lot and screen so the next user starts on their home screen,
   // not on a sheet left open by whoever was signed in before.
@@ -179,7 +171,6 @@ export const App: React.FC = () => {
     setCurrentBatchId(null);
     setActiveTab('dashboard'); // admins always land on the dashboard
     setPhoneScannerMode(false);
-    setBatches([]);
   };
 
   const handleLogout = () => {
@@ -201,8 +192,8 @@ export const App: React.FC = () => {
   // Left nav: Lots always opens the list of all lots.
   const navTab = (tab: string) => guardedNavigate(() => { if (tab === 'sheet') setLotDetail(false); setActiveTab(tab); });
 
-  const handleSelectBatchByCode = (batchCode: string) => {
-    const found = batches.find((b) => b.lot_number === batchCode || b.lot_number === `TAA-${batchCode}`);
+  const handleSelectBatchByCode = async (batchCode: string) => {
+    const found = (await findBatchByCode(batchCode)) || (await findBatchByCode(`TAA-${batchCode}`));
     if (found) {
       guardedNavigate(() => {
         setCurrentBatchId(found.batch_id);
@@ -213,7 +204,7 @@ export const App: React.FC = () => {
   };
 
   const handleTemplateResolved = async (sheetId: string) => {
-    if (currentUser?.role === 'admin') {
+    if (isAdminRole(currentUser?.role)) {
       requestTab('builder');
       return;
     }
@@ -291,11 +282,7 @@ export const App: React.FC = () => {
           onSelectBatchByCode={handleSelectBatchByCode}
         />
 
-        {activeTab === 'notifications' ? (
-          <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8">
-            <NotificationsView onOpenLot={(code) => { handleSelectBatchByCode(code); setActiveTab('sheet'); }} />
-          </main>
-        ) : currentBatchId ? (
+        {currentBatchId ? (
           <>
             {/* No visible scan bar here (per design), but a hardware scan still opens the next lot */}
             <UniversalScanBar
@@ -323,7 +310,7 @@ export const App: React.FC = () => {
           <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8">
             <OperatorHome
               currentUser={currentUser}
-              batches={batches}
+              refreshKey={refreshKey}
               onOpenBatch={handleOpenBatch}
               onTemplateResolved={handleTemplateResolved}
               onUsePhoneAsScanner={isPhoneScreen ? () => setPhoneScannerMode(true) : undefined}
@@ -333,7 +320,7 @@ export const App: React.FC = () => {
       </div>
     );
   }
-  const onHoldCount = batches.filter((b) => (b.status as string) === 'ON_HOLD' || (b.status as string) === 'hold').length;
+  const onHoldCount = (pipelineQ.data ?? []).find((p) => p.key === 'onhold')?.count ?? 0;
 
   return (
     <div className="adm-root adm-app" ref={admRootRef}>
@@ -349,11 +336,11 @@ export const App: React.FC = () => {
       {/* The scan card and type-in box are on the Dashboard. On every tab a hardware scanner
           (keyboard wedge) still opens the scanned lot, with no visible bar (FR-017 - FR-019). */}
       <UniversalScanBar
-        variant={currentUser.role === 'admin' ? 'listener' : 'bar'}
+        variant={isAdminRole(currentUser.role) ? 'listener' : 'bar'}
         currentUser={currentUser}
         onBatchResolved={handleOpenBatch}
         onTemplateResolved={handleTemplateResolved}
-        onRequestCreateBatch={(code) => handleOpenCreateBatch(code, '', code)}
+        onRequestCreateBatch={canCreateLotsAndTemplates(currentUser.role) ? (code) => handleOpenCreateBatch(code, '', code) : undefined}
       />
 
       {/* Body: left nav + page (reference .svshell / .svnav2 / .svbody) */}
@@ -374,7 +361,7 @@ export const App: React.FC = () => {
                 setCurrentBatchId(bId);
                 setLotDetail(true);
               }}
-              onNewLot={() => handleOpenCreateBatch()}
+              onNewLot={canCreateLotsAndTemplates(currentUser.role) ? () => handleOpenCreateBatch() : undefined}
             />
           )}
           {activeTab === 'sheet' && lotDetail && currentBatchId && (
@@ -387,7 +374,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'dashboard' && currentUser.role === 'admin' && (
+          {activeTab === 'dashboard' && isAdminRole(currentUser.role) && (
             <AdminDashboard
               onSelectBatch={(bId) => {
                 setCurrentBatchId(bId);
@@ -400,24 +387,26 @@ export const App: React.FC = () => {
               }}
               onBatchResolved={handleOpenBatch}
               onTemplateResolved={handleTemplateResolved}
-              onUnregistered={(code) => handleOpenCreateBatch(code, '', code)}
+              onUnregistered={canCreateLotsAndTemplates(currentUser.role) ? (code) => handleOpenCreateBatch(code, '', code) : undefined}
               onOpenTeam={() => requestTab('users')}
+              showTeamCards={!isSuperAdmin(currentUser.role)}
+              attentionPageSize={isSuperAdmin(currentUser.role) ? 5 : undefined}
             />
           )}
 
-          {activeTab === 'builder' && currentUser.role === 'admin' && (
-            <AdminSheetBuilder />
+          {activeTab === 'builder' && isAdminRole(currentUser.role) && (
+            <AdminSheetBuilder readOnly={!canCreateLotsAndTemplates(currentUser.role)} />
           )}
 
-          {activeTab === 'users' && currentUser.role === 'admin' && (
-            <AdminUserManagement />
+          {activeTab === 'users' && isAdminRole(currentUser.role) && (
+            <AdminUserManagement canManage={isSuperAdmin(currentUser.role)} />
           )}
 
-          {activeTab === 'audit' && currentUser.role === 'admin' && (
+          {activeTab === 'audit' && isAdminRole(currentUser.role) && (
             <AuditLogsView />
           )}
 
-          {activeTab === 'notifications' && (
+          {activeTab === 'notifications' && isAdminRole(currentUser.role) && (
             <NotificationsView onOpenLot={handleSelectBatchByCode} />
           )}
           {/* Powered by footer (scrolls with the page) */}

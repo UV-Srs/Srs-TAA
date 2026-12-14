@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { InspectionBatch, SheetTemplate } from '../types';
-import { createSheet, fetchBatches, fetchSheets, updateSheet, type ApiError } from '../api';
+import type { SheetTemplate } from '../types';
+import { createSheet, fetchSheet, fetchSheetList, updateSheet, type ApiError, type SheetListRow } from '../api';
 import { registerNavGuard } from '../lib/navGuard';
 import { TFTScannerModal } from '../components/TFTScannerModal';
 import { TemplateList } from '../components/templates/TemplateList';
@@ -19,14 +19,22 @@ type Banner = { type: 'success' | 'error'; text: string; kind?: 'validation' } |
 /**
  * Admin → Templates.
  *
- * Talks only to GET/POST/PUT /api/admin/sheets and GET /api/batches. After every save the list is
- * re-read from the server, so what is on screen is what was stored. Rows are sent with their
- * item_id, so the server updates them in place and recorded inspection values stay attached.
+ * The table loads one page at a time (GET /api/admin/sheet-list, with each template's counts); a template's
+ * check rows load only when it is opened (GET /api/admin/sheets/{id}). After every save the template is
+ * re-read from the server, so what is on screen is what was stored. Rows are sent with their item_id, so
+ * the server updates them in place and recorded inspection values stay attached.
  */
-export const AdminSheetBuilder: React.FC = () => {
-  const [sheets, setSheets] = useState<SheetTemplate[]>([]);
-  const [batches, setBatches] = useState<InspectionBatch[] | null>([]);
-  const [loading, setLoading] = useState(true);
+interface AdminSheetBuilderProps {
+  /** View only (Super Admin): no New template, no editing, no saving. */
+  readOnly?: boolean;
+}
+
+export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false }) => {
+  // The table reloads its page when this changes (after a save).
+  const [listKey, setListKey] = useState(0);
+  // Lots that use the open template (from its table row): how many, and how many have inspection data.
+  const [usageInfo, setUsageInfo] = useState<{ total: number; inspected: number } | null>(null);
+  const [opening, setOpening] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedId, setSelectedId] = useState('');
@@ -36,16 +44,15 @@ export const AdminSheetBuilder: React.FC = () => {
   const [editorKey, setEditorKey] = useState(0);
   const [draft, setDraft] = useState<DraftTemplate>(blankTemplate());
   const [baseline, setBaseline] = useState<string>(snapshot(blankTemplate()));
-  // Latest list of templates, readable inside callbacks without making them change identity.
-  const sheetsRef = useRef<SheetTemplate[]>([]);
-  sheetsRef.current = sheets;
   // What a brand-new template looked like when it was opened (part number empty). Used to tell
   // whether the admin has filled in anything besides the part number.
   const pristineNew = useRef('');
 
-  const findByPartNo = (partNo: string) => {
-    const p = partNo.trim().toLowerCase();
-    return p ? sheetsRef.current.find((s) => (s.part_no || '').trim().toLowerCase() === p) : undefined;
+  /** The template that already has this part number (one template per part number), asked of the server. */
+  const findByPartNo = async (partNo: string): Promise<SheetListRow | undefined> => {
+    if (!partNo.trim()) return undefined;
+    const res = await fetchSheetList(1, 1, '', partNo).catch(() => null);
+    return res?.items[0];
   };
 
   const [showErrors, setShowErrors] = useState(false);
@@ -61,14 +68,11 @@ export const AdminSheetBuilder: React.FC = () => {
   const clientValidation = useMemo(() => validate(draft, isNew), [draft, isNew]);
   const validation = useMemo(() => withServerErrors(clientValidation, draft, serverErrors), [clientValidation, draft, serverErrors]);
   const serverBasic: FieldErrors = serverErrors?.basic ?? {};
-  const dirty = useMemo(() => snapshot(draft) !== baseline, [draft, baseline]);
+  // In view-only mode nothing can be edited, so nothing is ever unsaved.
+  const dirty = useMemo(() => !readOnly && snapshot(draft) !== baseline, [draft, baseline, readOnly]);
 
-  // Batches that use the open template (informational: saving keeps what was recorded on them).
-  const usage = useMemo(() => {
-    if (isNew || batches === null) return null;
-    const mine = batches.filter((b) => b.sheet_id === draft.sheet_id);
-    return { total: mine.length, inspected: mine.filter((b) => b.status !== 'CREATED_PENDING_OPERATOR').length };
-  }, [batches, draft.sheet_id, isNew]);
+  // Lots that use the open template (informational: saving keeps what was recorded on them).
+  const usage = isNew ? null : usageInfo;
 
   const open = useCallback((s: SheetTemplate) => {
     const d = toDraft(s);
@@ -85,8 +89,9 @@ export const AdminSheetBuilder: React.FC = () => {
     // A new template starts empty: no operator checks and no supervisor dimensions.
     const d = blankTemplate();
     d.part_no = partNo;
-    // The Sheet ID is always random. It is not derived from the part number.
-    d.sheet_id = generateSheetId(sheetsRef.current.map((s) => s.sheet_id));
+    // The Sheet ID is always random. It is not derived from the part number. (A clash is very unlikely;
+    // the server refuses one and a new ID is drawn on save.)
+    d.sheet_id = generateSheetId([]);
     pristineNew.current = snapshot({ ...d, part_no: '' });
     setBaseline(snapshot(blankTemplate()));
     setDraft(d);
@@ -97,33 +102,30 @@ export const AdminSheetBuilder: React.FC = () => {
     setEditorKey((k) => k + 1);
   }, []);
 
-  /** Loads templates and batches from the server. `selectId` opens that template afterwards. */
+  /** Re-reads one template from the server and opens it (after a save); the table reloads its page too. */
   const load = useCallback(async (selectId?: string) => {
-    const [list, bs] = await Promise.all([
-      fetchSheets(),
-      fetchBatches().catch(() => null),
-    ]);
-    const sorted = list || [];
-    setSheets(sorted);
-    setBatches(bs);
-    const target = sorted.find((s) => s.sheet_id === selectId);
-    if (target) open(target);
-    return sorted;
+    setListKey((k) => k + 1);
+    if (!selectId) return;
+    const t = await fetchSheet(selectId);
+    open(t);
   }, [open]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        setLoading(true);
-        setLoadError(null);
-        await load();
-      } catch (err: any) {
-        setLoadError(err?.message || 'Could not load templates.');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [load, open, openBlank]);
+  /** Opens a template from its table row: its check rows load now. */
+  const openRow = async (row: SheetListRow) => {
+    try {
+      setOpening(true);
+      setLoadError(null);
+      const t = await fetchSheet(row.sheet_id);
+      open(t);
+      setUsageInfo({ total: row.lots, inspected: row.inspected_lots });
+      setBanner(null);
+      setView('edit');
+    } catch (err: any) {
+      setLoadError(err?.message || 'Could not open this template.');
+    } finally {
+      setOpening(false);
+    }
+  };
 
   // Success messages fade on their own. Errors stay until dismissed.
   useEffect(() => {
@@ -189,17 +191,20 @@ export const AdminSheetBuilder: React.FC = () => {
    * template is opened instead. If the admin has already filled in other fields, they are asked
    * before those are discarded.
    */
-  const handlePartNoBlur = () => {
+  const handlePartNoBlur = async () => {
     if (!isNew) return;
-    const existing = findByPartNo(draft.part_no);
+    const existing = await findByPartNo(draft.part_no);
     if (!existing) return;
     const untouched = snapshot({ ...draft, part_no: '' }) === pristineNew.current;
-    const reuse = () => {
-      open(existing);
+    const reuse = async () => {
+      const t = await fetchSheet(existing.sheet_id).catch(() => null);
+      if (!t) return;
+      open(t);
+      setUsageInfo({ total: existing.lots, inspected: existing.inspected_lots });
       setBanner({ type: 'success', text: `Part number ${draft.part_no.trim()} already has a template. Opened it.` });
     };
-    if (untouched) reuse();
-    else setPendingDiscard((prev) => prev ?? reuse);
+    if (untouched) void reuse();
+    else setPendingDiscard((prev) => prev ?? (() => { void reuse(); }));
   };
 
   const handleLoadStandard = () => patchItems(() => standardItems());
@@ -241,7 +246,7 @@ export const AdminSheetBuilder: React.FC = () => {
           } catch (e: any) {
             const collided = e?.status === 400 && /sheet id/i.test(e?.message || '') && !/part number/i.test(e?.message || '');
             if (!collided || attempt >= 3) throw e;
-            sent = { ...sent, sheet_id: generateSheetId(sheetsRef.current.map((s) => s.sheet_id)) };
+            sent = { ...sent, sheet_id: generateSheetId([sent.sheet_id]) };
           }
         }
       } else {
@@ -278,14 +283,15 @@ export const AdminSheetBuilder: React.FC = () => {
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (readOnly) return;
     setShowErrors(true);
     if (clientValidation.total > 0) {
       setBanner({ type: 'error', kind: 'validation', text: 'Some fields need attention. Fix the highlighted items before saving.' });
       return;
     }
     // One template per part number: stop before the server has to refuse it.
-    const duplicate = isNew ? findByPartNo(draft.part_no) : undefined;
+    const duplicate = isNew ? await findByPartNo(draft.part_no) : undefined;
     if (duplicate) {
       setServerErrors({
         basic: { part_no: `Part number '${draft.part_no.trim()}' already has the template '${duplicate.document_title || duplicate.sheet_id}'. Open that template instead.` },
@@ -300,13 +306,15 @@ export const AdminSheetBuilder: React.FC = () => {
   };
 
   // ── Scan ─────────────────────────────────────────────────────────────────
-  const handlePartScanned = (code: string) => {
+  const handlePartScanned = async (code: string) => {
     const part = code.trim();
-    const existing = sheets.find((s) => (s.part_no || '').trim().toLowerCase() === part.toLowerCase());
+    const row = await findByPartNo(part);
+    const existing = row ? await fetchSheet(row.sheet_id).catch(() => null) : null;
     guard(() => {
       setView('edit');
-      if (existing) {
+      if (existing && row) {
         open(existing);
+        setUsageInfo({ total: row.lots, inspected: row.inspected_lots });
         setBanner({ type: 'success', text: `Opened the existing template for part number ${part}.` });
       } else {
         openBlank(part);
@@ -329,12 +337,12 @@ export const AdminSheetBuilder: React.FC = () => {
   });
 
   // ── Render ───────────────────────────────────────────────────────────────
-  if (loading) {
+  if (opening) {
     return (
       <div className="sv-page">
         <div className="adm-loading" role="status">
           <div className="adm-spin" />
-          Loading templates...
+          Opening template...
         </div>
       </div>
     );
@@ -347,7 +355,7 @@ export const AdminSheetBuilder: React.FC = () => {
           <AlertCircle className="w-8 h-8" style={{ color: 'var(--ng)', margin: '0 auto 10px' }} />
           <h3>Could not load templates</h3>
           <p className="sub" style={{ margin: '4px 0 16px' }}>{loadError}</p>
-          <button type="button" className="btn primary" onClick={() => window.location.reload()}>Try again</button>
+          <button type="button" className="btn primary" onClick={() => { setLoadError(null); setView('list'); }}>Back to templates</button>
         </div>
       </div>
     );
@@ -370,13 +378,9 @@ export const AdminSheetBuilder: React.FC = () => {
     <>
       {view === 'list' ? (
           <TemplateList
-            sheets={sheets}
-            batches={batches}
-            onSelect={(id) => {
-              const s = sheets.find((x) => x.sheet_id === id);
-              if (s) { open(s); setBanner(null); setView('edit'); }
-            }}
-            onNew={() => { openBlank(); setBanner(null); setView('edit'); }}
+            reloadKey={listKey}
+            onSelect={(row) => { void openRow(row); }}
+            onNew={readOnly ? undefined : () => { openBlank(); setUsageInfo(null); setBanner(null); setView('edit'); }}
           />
       ) : (
       <div className="tp-wrap tp-single">
@@ -384,6 +388,7 @@ export const AdminSheetBuilder: React.FC = () => {
         <button type="button" className="linkbtn tp-back" onClick={backToList}>← All templates</button>
         <TemplateEditor
           key={editorKey}
+          readOnly={readOnly}
           notice={notice}
           draft={draft}
           isNew={isNew}
@@ -396,8 +401,8 @@ export const AdminSheetBuilder: React.FC = () => {
           errorJump={errorJump}
           onBasicChange={handleBasicChange}
           onScan={() => setIsScanOpen(true)}
-          onPartNoBlur={handlePartNoBlur}
-          onSave={handleSave}
+          onPartNoBlur={() => { void handlePartNoBlur(); }}
+          onSave={() => { void handleSave(); }}
           onAddItem={handleAdd}
           onLoadStandard={handleLoadStandard}
           onItemChange={(uid, patch) => {
@@ -450,7 +455,7 @@ export const AdminSheetBuilder: React.FC = () => {
           onClose={() => setIsScanOpen(false)}
           onResolved={() => setIsScanOpen(false)}
           scanAsPartNumber
-          onUnregisteredCode={handlePartScanned}
+          onUnregisteredCode={(code) => { void handlePartScanned(code); }}
         />
       )}
     </>

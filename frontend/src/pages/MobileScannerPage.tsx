@@ -8,6 +8,7 @@ import {
   ChevronRight, Layers, Loader2
 } from 'lucide-react';
 import { nowTimeIST } from '../lib/time';
+import { canCreateLotsAndTemplates } from '../lib/roles';
 
 interface MobileScannerPageProps {
   currentUser: User;
@@ -199,7 +200,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
                 lotNumber: code,
                 batchId: null,
                 status: 'not_found',
-                message: currentUser.role === 'admin'
+                message: canCreateLotsAndTemplates(currentUser.role)
                   ? 'Not registered — laptop will prompt to create a new sheet'
                   : 'Not registered. Scan the TAA QR code or lot barcode from the printed inspection label.',
                 time: nowTimeIST(),

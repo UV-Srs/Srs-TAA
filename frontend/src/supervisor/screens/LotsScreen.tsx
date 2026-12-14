@@ -1,32 +1,35 @@
 import React from 'react';
-import type { Lot, Workspace } from '../data';
+import { supervisorService, type Lot, type Workspace } from '../data';
 import { protoTime, shortName, shortTime, waitTxt } from '../logic/format';
-import { REVIEWABLE_STATUSES, lotTs, nSamples, stats, svAllLots, svProgress, svStatusOf } from '../logic/rules';
+import { REVIEWABLE_STATUSES, nSamples, stats, svProgress, svStatusOf } from '../logic/rules';
 import type { SupervisorController } from '../hooks/useSupervisorController';
-import { Pager, usePagination } from '../../components/Pager';
+import { Pager, PAGE_SIZE } from '../../components/Pager';
+import { useLiveFetch } from '../../components/useLiveFetch';
 
-const RANK = { New: 0, Pending: 1, 'On hold': 2, Completed: 3 } as const;
-
-/** Prototype svRows(): filtered and sorted lots. */
-function svRows(ws: Workspace, supQ: string, svPre: string, svOp: string): Lot[] {
-  const q = supQ.trim().toUpperCase();
-  let l = svAllLots(ws.lots);
-  if (svPre === 'returned') l = l.filter((x) => x.status === 'supervisor' && x.returnNote);
-  if (svPre === 'onhold') l = l.filter((x) => x.status === 'onhold');
-  if (svPre === 'oos') l = l.filter((x) => x.status === 'supervisor' && stats(ws, x).bad.length);
-  if (svOp) l = l.filter((x) => x.op?.by && shortName(x.op.by.name) === svOp);
-  if (q) l = l.filter((x) => x.code.toUpperCase().includes(q) || x.name.toUpperCase().includes(q));
-  return l.slice().sort((a, b) =>
-    RANK[svStatusOf(a)] - RANK[svStatusOf(b)]
-    || (svStatusOf(a) === 'Completed' ? lotTs(b) - lotTs(a) : lotTs(a) - lotTs(b)));
-}
-
-/** Prototype svLots() */
-export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = ({ ws, c }) => {
-  const rows = React.useMemo(() => svRows(ws, c.supQ, c.svPre, c.svOp), [ws, c.supQ, c.svPre, c.svOp]);
-  const pg = usePagination(rows, `${c.supQ}|${c.svPre}|${c.svOp}`);
-  const q = c.supQ.trim().toUpperCase();
-  const operators = ws.users.filter((u) => u.role === 'operator');
+/**
+ * Prototype svLots(). One page at a time from GET /api/supervisor/lots: the server filters (dashboard card,
+ * operator, search), sorts (new and pending first, oldest at the top; completed newest first) and pages; the
+ * page's lots arrive in full, so each row is still worked out here with the usual rules.
+ */
+export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = ({ c }) => {
+  const [page, setPage] = React.useState(1);
+  // Search is sent 300 ms after typing stops.
+  const [q, setQ] = React.useState(c.supQ);
+  React.useEffect(() => { const t = window.setTimeout(() => setQ(c.supQ), 300); return () => window.clearTimeout(t); }, [c.supQ]);
+  const filterKey = `${q}|${c.svPre}|${c.svOp}`;
+  React.useEffect(() => { setPage(1); }, [filterKey]);
+  const { data } = useLiveFetch(
+    () => supervisorService.listLots({ page, page_size: PAGE_SIZE, pre: c.svPre, operator_id: c.svOp, q }),
+    `${filterKey}|${page}`,
+  );
+  const pageWs = data;
+  const rows = data?.lots ?? [];
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  React.useEffect(() => { if (data && page > pages) setPage(pages); }, [data, page, pages]);
+  const cur = Math.min(page, pages);
+  const operators = data?.operators ?? [];
+  const qShown = c.supQ.trim().toUpperCase();
 
   return (
     <div className="sv-page">
@@ -49,7 +52,7 @@ export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = 
         />
         <select id="svop" aria-label="Filter by operator" value={c.svOp} onChange={(e) => c.setSvOp(e.target.value)}>
           <option value="">All operators</option>
-          {operators.map((u) => <option key={u.id}>{shortName(u.name)}</option>)}
+          {operators.map((u) => <option key={u.id} value={String(u.id)}>{shortName(u.name)}</option>)}
         </select>
       </div>
       {c.svPre && (
@@ -68,16 +71,22 @@ export const LotsScreen: React.FC<{ ws: Workspace; c: SupervisorController }> = 
             </tr>
           </thead>
           <tbody id="convlist">
-            {!rows.length ? (
+            {!pageWs ? (
+              <tr><td colSpan={7} className="sub" style={{ padding: 22, textAlign: 'center' }}>Loading lots…</td></tr>
+            ) : !rows.length ? (
               <tr>
                 <td colSpan={7} className="sub" style={{ padding: 22, textAlign: 'center' }}>
-                  {q ? `No lot matches “${q}”.` : 'No lots with this status.'}
+                  {qShown ? `No lot matches “${qShown}”.` : 'No lots with this status.'}
                 </td>
               </tr>
-            ) : pg.pageItems.map((x) => <LotRow key={x.id} ws={ws} x={x} onOpen={() => void c.openFromList(x)} />)}
+            ) : rows.map((x) => <LotRow key={x.id} ws={pageWs} x={x} onOpen={() => void c.openFromList(x)} />)}
           </tbody>
         </table>
-        <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
+        <Pager
+          page={cur} pages={pages} total={total}
+          from={total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1} to={Math.min(total, cur * PAGE_SIZE)}
+          onPage={setPage}
+        />
       </div>
       <p className="sub" style={{ marginTop: 8 }}>New and pending lots first, oldest at the top. Tap a lot to open it.</p>
     </div>

@@ -34,7 +34,8 @@ export const AdminLotView: React.FC<AdminLotViewProps> = ({ batchId, currentUser
   const load = async () => {
     const my = ++seq.current;
     try {
-      const data = await apiRequest<Workspace>('/api/supervisor/workspace');
+      // Only this lot (and its template), not every lot.
+      const data = await apiRequest<Workspace>(`/api/supervisor/workspace?lot_id=${batchId}`);
       if (my === seq.current) setWs(data);
     } catch {
       /* keep what is shown; the checksheet below still works */
