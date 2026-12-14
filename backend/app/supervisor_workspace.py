@@ -386,6 +386,21 @@ def clearance_text(decision: Optional[str], parts: List[Optional[Dict[str, Any]]
     return "Lot cleared"
 
 
+def current_inspector_id(db: Session, b: InspectionBatch) -> Optional[int]:
+    """Who is inspecting a lot right now (prototype opBy): the last cell writer, else whoever started the
+    inspection. None unless the lot is being inspected."""
+    if b.status != "OPERATOR_IN_PROGRESS":
+        return None
+    writers = sorted((c for c in b.cell_responses if c.entered_by), key=lambda c: c.updated_at or datetime.min)
+    uid = writers[-1].entered_by if writers else None
+    if uid is None:
+        started = db.query(AuditLog).filter(
+            AuditLog.batch_id == b.batch_id, AuditLog.action_type == "OPERATOR_STARTED_INSPECTION",
+        ).order_by(AuditLog.created_at.desc()).first()
+        uid = started.user_id if started else None
+    return uid
+
+
 def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Dict[str, Any]:
     t = b.template
     review = get_review(db, b)
@@ -399,17 +414,9 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
     if b.operator_submitted_at:
         op = {"by": _person(users.get(b.prepared_by)), "at": iso(b.operator_submitted_at)}
 
-    # Who is inspecting right now (prototype opBy): last cell writer, else the start event.
-    op_by = None
-    if status == "OPERATOR_IN_PROGRESS":
-        writers = sorted((c for c in b.cell_responses if c.entered_by), key=lambda c: c.updated_at or datetime.min)
-        uid = writers[-1].entered_by if writers else None
-        if uid is None:
-            started = db.query(AuditLog).filter(
-                AuditLog.batch_id == b.batch_id, AuditLog.action_type == "OPERATOR_STARTED_INSPECTION",
-            ).order_by(AuditLog.created_at.desc()).first()
-            uid = started.user_id if started else None
-        op_by = _person(users.get(uid)) if uid else None
+    # Who is inspecting right now (prototype opBy).
+    uid = current_inspector_id(db, b)
+    op_by = _person(users.get(uid)) if uid else None
 
     sup = None
     if status in COMPLETED and b.supervisor_submitted_at:
@@ -470,9 +477,14 @@ def serialize_lot(db: Session, b: InspectionBatch, users: Dict[int, User]) -> Di
     }
 
 
-def build_workspace(db: Session, me: User) -> Dict[str, Any]:
+def build_workspace(db: Session, me: User, batches: Optional[List[InspectionBatch]] = None) -> Dict[str, Any]:
+    """Users, templates and lots in the shape the supervisor / admin lot screens read.
+
+    `batches` limits it to those lots (one open lot, one page of a list) and to their templates; without it
+    every lot is included (kept for older callers and the tests; the screens no longer ask for that)."""
     users = {u.user_id: u for u in db.query(User).all()}
-    batches = db.query(InspectionBatch).order_by(InspectionBatch.created_at.asc()).all()
+    if batches is None:
+        batches = db.query(InspectionBatch).order_by(InspectionBatch.created_at.asc()).all()
     templates = {b.template.sheet_id: b.template for b in batches if b.template}
     return {
         "me": {"id": me.user_id, "name": me.full_name, "role": me.role},

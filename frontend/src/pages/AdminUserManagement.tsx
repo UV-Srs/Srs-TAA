@@ -1,27 +1,27 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState } from 'react';
 import '../admin/team.css';
 import { User, UserRole } from '../types';
-import { apiRequest, fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
+import {
+  createUser, updateUser, deactivateUser, activateUser, deleteUser, fetchTeamPage,
+  type TeamMember, type TeamOperatorStats, type TeamSupervisorStats,
+} from '../api';
 import { CheckCircle2, AlertCircle, X, Pencil, Trash2, Download, Plus } from 'lucide-react';
-import type { Lot, Workspace } from '../supervisor/data/types';
-import { doneN, stats } from '../supervisor/logic/rules';
-import { Pager, usePagination } from '../components/Pager';
+import { Pager, PAGE_SIZE } from '../components/Pager';
+import { useLiveFetch } from '../components/useLiveFetch';
 import { isSuperAdmin } from '../lib/roles';
 
 /**
- * Admin Team page, as the reference design's admTeam(): Operators and Supervisors tables with
- * all-time numbers from the live lot data (/api/supervisor/workspace, read-only), the add / edit
- * form, inline delete confirmation, and the team Excel (CSV) download.
+ * Admin Team page, as the reference design's admTeam(): Operators, Supervisors and Admins tables, each
+ * loaded one page at a time from GET /api/admin/team with each person's all-time numbers (worked out on the
+ * server), the add / edit form, inline delete confirmation, and the team Excel (CSV) download.
  *
  * Only the Super Admin (canManage) can add, edit, activate / deactivate or delete team members,
  * including Admins. An Admin sees the same page read-only: the whole team and its numbers, no actions.
  * The Super Admin's own account is not listed here and can't be changed from the app.
  */
 
-const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
-
-interface OpNums { lots: number; items: number; bad: number; rate: number; cur: Lot | undefined }
-interface SupNums { lots: number; ap: number; oh: number; rj: number; oos: number; cur: Lot | undefined }
+const opStats = (u: TeamMember) => u.stats as TeamOperatorStats | null;
+const supStats = (u: TeamMember) => u.stats as TeamSupervisorStats | null;
 
 interface AdminUserManagementProps {
   /** True for the Super Admin: add / edit / delete team members. False: view only. */
@@ -29,9 +29,15 @@ interface AdminUserManagementProps {
 }
 
 export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canManage }) => {
-  const [users, setUsers] = useState<User[]>([]);
-  const [ws, setWs] = useState<Workspace | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  // One page per table, loaded from the server; reloadKey re-reads all three after a change.
+  const [opPage, setOpPage] = useState(1);
+  const [supPage, setSupPage] = useState(1);
+  const [admPage, setAdmPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const opQ = useLiveFetch(() => fetchTeamPage('operator', opPage, PAGE_SIZE), `op|${opPage}|${reloadKey}`);
+  const supQ = useLiveFetch(() => fetchTeamPage('supervisor', supPage, PAGE_SIZE), `sup|${supPage}|${reloadKey}`);
+  const admQ = useLiveFetch(() => fetchTeamPage('admin', admPage, PAGE_SIZE), `adm|${admPage}|${reloadKey}`);
+  const isLoading = !opQ.data && !supQ.data && !admQ.data && (opQ.loading || supQ.loading || admQ.loading);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   // Add / Edit Form State
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
@@ -48,25 +54,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
   // Inline delete confirmation state (user_id)
   const [deletingUserId, setDeletingUserId] = useState<number | null>(null);
 
-  useEffect(() => {
-    loadUsers();
-  }, []);
-
-  const loadUsers = async () => {
-    try {
-      setIsLoading(true);
-      const [res, wsp] = await Promise.all([
-        fetchUsers(),
-        apiRequest<Workspace>('/api/supervisor/workspace').catch(() => null),
-      ]);
-      setUsers(res);
-      setWs(wsp);
-    } catch (err: any) {
-      console.error('Failed to load users:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const loadUsers = async () => { setReloadKey((k) => k + 1); };
 
   const handleOpenAdd = () => {
     if (!canManage) return;
@@ -107,7 +95,8 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
 
     const cleanUsername = empId.trim().toLowerCase();
 
-    const exists = users.some((u) => u.user_id !== editingUserId && u.username.toLowerCase() === cleanUsername);
+    // Quick check against the rows on screen; the server refuses a duplicate username anyway.
+    const exists = [...operators, ...supervisors, ...admins].some((u) => u.user_id !== editingUserId && u.username.toLowerCase() === cleanUsername);
     if (exists) {
       setFormError(`Username "${cleanUsername}" is already taken.`);
       return;
@@ -126,7 +115,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
           role: role,
         });
         // Toggle active status if changed
-        const existing = users.find((u) => u.user_id === editingUserId);
+        const existing = [...operators, ...supervisors, ...admins].find((u) => u.user_id === editingUserId);
         if (existing && existing.is_active !== isActive) {
           if (isActive) await activateUser(editingUserId);
           else await deactivateUser(editingUserId);
@@ -163,56 +152,37 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     }
   };
 
-  // Split users by role
-  const operators = useMemo(() => users.filter((u) => u.role === 'operator'), [users]);
-  const supervisors = useMemo(() => users.filter((u) => u.role === 'supervisor'), [users]);
-  // Admins only: the Super Admin's own account is not listed on the Team page.
-  const admins = useMemo(() => users.filter((u) => u.role === 'admin'), [users]);
+  // The page of each table (the Super Admin's own account is not listed on the Team page).
+  const operators = opQ.data?.items ?? [];
+  const supervisors = supQ.data?.items ?? [];
+  const admins = admQ.data?.items ?? [];
   const colCount = canManage ? 8 : 7;
-  const opPg = usePagination(operators);
-  const supPg = usePagination(supervisors);
-  const admPg = usePagination(admins);
-
-  /* All-time numbers per person (reference teamNums(true)), keyed by user id. */
-  const nums = useMemo(() => {
-    const lots = ws?.lots ?? [];
-    const insp = lots.filter((l) => l.op);
-    const rev = lots.filter((l) => l.sup && (l.status === 'completed' || l.status === 'onhold'));
-    const ng = (l: Lot) => l.parts.filter(isBadPart).length;
-    const dec = (ls: Lot[], v: string) => ls.reduce((a, l) => a + l.parts.filter((p) => isBadPart(p) && p.disp === v).length, 0);
-    const op: Record<number, OpNums> = {};
-    const sup: Record<number, SupNums> = {};
-    users.forEach((u) => {
-      if (u.role === 'operator') {
-        const ls = insp.filter((l) => l.op?.by?.id === u.user_id);
-        const items = ls.reduce((a, l) => a + l.qty, 0);
-        const bad = ls.reduce((a, l) => a + ng(l), 0);
-        op[u.user_id] = {
-          lots: ls.length, items, bad, rate: items ? (bad / items) * 100 : 0,
-          cur: lots.find((l) => l.status === 'operator' && l.opBy?.id === u.user_id),
-        };
-      } else if (u.role === 'supervisor') {
-        const ls = rev.filter((l) => l.sup?.by?.id === u.user_id);
-        sup[u.user_id] = {
-          lots: ls.length, ap: dec(ls, 'Approved'), oh: dec(ls, 'On hold'), rj: dec(ls, 'Rejected'),
-          oos: ws ? ls.reduce((a, l) => a + stats(ws, l).bad.length, 0) : 0,
-          cur: lots.find((l) => l.lockBy?.id === u.user_id && (l.status === 'supervisor' || l.status === 'onhold')),
-        };
-      }
-    });
-    return { op, sup };
-  }, [ws, users]);
+  const pagerOf = (data: { total: number } | null, page: number, onPage: (p: number) => void) => {
+    const total = data?.total ?? 0;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const cur = Math.min(page, pages);
+    return { page: cur, pages, total, from: total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1, to: Math.min(total, cur * PAGE_SIZE), onPage };
+  };
+  const opPg = pagerOf(opQ.data, opPage, setOpPage);
+  const supPg = pagerOf(supQ.data, supPage, setSupPage);
+  const admPg = pagerOf(admQ.data, admPage, setAdmPage);
 
   // Download Excel (CSV), reference admTeamCsv
-  const handleDownloadExcel = () => {
+  const handleDownloadExcel = async () => {
+    // The whole team (not just the pages on screen), with the same numbers.
+    const [allOps, allSups] = await Promise.all([
+      fetchTeamPage('operator', 1, 1000).catch(() => null),
+      fetchTeamPage('supervisor', 1, 1000).catch(() => null),
+    ]);
+    if (!allOps || !allSups) { setStatusMsg({ type: 'error', text: 'Could not download the team. Please try again.' }); return; }
     const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
-    operators.forEach((u) => {
-      const r = nums.op[u.user_id];
+    allOps.items.forEach((u) => {
+      const r = opStats(u);
       rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
     });
-    supervisors.forEach((u) => {
-      const r = nums.sup[u.user_id];
-      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.ap ?? 0, r?.oh ?? 0, r?.rj ?? 0, r?.oos ?? 0]);
+    allSups.items.forEach((u) => {
+      const r = supStats(u);
+      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.approved ?? 0, r?.on_hold ?? 0, r?.rejected ?? 0, r?.out_of_spec ?? 0]);
     });
     const csvContent = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -281,6 +251,127 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
         </span>
       </div>
     </td>
+  );
+
+  // Team sections. The Super Admin sees Admins, Supervisors, Operators; the Admin sees Operators,
+  // Supervisors, Admins.
+  const operatorsSection = (
+    <>
+          {/* Operators */}
+          <div className="sv-label">Operators</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="n">Lots</th>
+                  <th className="n">Part items</th>
+                  <th className="n">Bad</th>
+                  <th className="n">Bad rate</th>
+                  <th>Now</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {operators.length === 0 ? (
+                  <tr><td colSpan={colCount} className="sub">No operators yet.</td></tr>
+                ) : (
+                  operators.map((u) => {
+                    const r = opStats(u);
+                    return (
+                      <tr key={u.user_id}>
+                        {personCell(u)}
+                        <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                        <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
+                        <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
+                        <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
+                        <td data-label="Now">{r?.current ? <span className="pill info sm">Inspecting {r.current.done}/{r.current.qty}</span> : <span className="sub">Idle</span>}</td>
+                        {renderActs(u)}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+            <Pager {...opPg} />
+          </div>
+    </>
+  );
+
+  const supervisorsSection = (
+    <>
+          {/* Supervisors */}
+          <div className="sv-label">Supervisors</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="n">Lots</th>
+                  <th className="n">Approved</th>
+                  <th className="n">Rejected</th>
+                  <th className="n">Out of spec</th>
+                  <th>Now</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {supervisors.length === 0 ? (
+                  <tr><td colSpan={colCount} className="sub">No supervisors yet.</td></tr>
+                ) : (
+                  supervisors.map((u) => {
+                    const r = supStats(u);
+                    return (
+                      <tr key={u.user_id}>
+                        {personCell(u)}
+                        <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                        <td className="n" data-label="Approved">{r?.approved ?? 0}</td>
+                        <td className="n" data-label="Rejected">{r?.rejected ?? 0}</td>
+                        <td className="n" data-label="Out of spec">{r?.out_of_spec ?? 0}</td>
+                        <td data-label="Now">{r?.reviewing ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
+                        {renderActs(u)}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+            <Pager {...supPg} />
+          </div>
+    </>
+  );
+
+  const adminsSection = (
+    <>
+          {/* Admins. The Super Admin can edit or delete them; an Admin sees them read-only. */}
+          <div className="sv-label">Admins</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {admins.length === 0 ? (
+                  <tr><td colSpan={canManage ? 3 : 2} className="sub">No admins yet.</td></tr>
+                ) : (
+                  admins.map((u) => (
+                    <tr key={u.user_id}>
+                      {personCell(u)}
+                      {renderActs(u)}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <Pager {...admPg} />
+          </div>
+    </>
   );
 
   if (isLoading) {
@@ -373,112 +464,11 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
         </div>
       )}
 
-      {/* Operators */}
-      <div className="sv-label">Operators</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th className="n">Lots</th>
-              <th className="n">Part items</th>
-              <th className="n">Bad</th>
-              <th className="n">Bad rate</th>
-              <th>Now</th>
-              <th>Status</th>
-              {canManage && <th className="acts">Action</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {operators.length === 0 ? (
-              <tr><td colSpan={colCount} className="sub">No operators yet.</td></tr>
-            ) : (
-              opPg.pageItems.map((u) => {
-                const r = nums.op[u.user_id];
-                return (
-                  <tr key={u.user_id}>
-                    {personCell(u)}
-                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
-                    <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
-                    <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
-                    <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
-                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
-                    {renderActs(u)}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-        <Pager page={opPg.page} pages={opPg.pages} total={opPg.total} from={opPg.from} to={opPg.to} onPage={opPg.setPage} />
-      </div>
-
-      {/* Supervisors */}
-      <div className="sv-label">Supervisors</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th className="n">Lots</th>
-              <th className="n">Approved</th>
-              <th className="n">Rejected</th>
-              <th className="n">Out of spec</th>
-              <th>Now</th>
-              <th>Status</th>
-              {canManage && <th className="acts">Action</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {supervisors.length === 0 ? (
-              <tr><td colSpan={colCount} className="sub">No supervisors yet.</td></tr>
-            ) : (
-              supPg.pageItems.map((u) => {
-                const r = nums.sup[u.user_id];
-                return (
-                  <tr key={u.user_id}>
-                    {personCell(u)}
-                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
-                    <td className="n" data-label="Approved">{r?.ap ?? 0}</td>
-                    <td className="n" data-label="Rejected">{r?.rj ?? 0}</td>
-                    <td className="n" data-label="Out of spec">{r?.oos ?? 0}</td>
-                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
-                    {renderActs(u)}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-        <Pager page={supPg.page} pages={supPg.pages} total={supPg.total} from={supPg.from} to={supPg.to} onPage={supPg.setPage} />
-      </div>
-
-      {/* Admins. The Super Admin can edit or delete them; an Admin sees them read-only. */}
-      <div className="sv-label">Admins</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Status</th>
-              {canManage && <th className="acts">Action</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {admins.length === 0 ? (
-              <tr><td colSpan={canManage ? 3 : 2} className="sub">No admins yet.</td></tr>
-            ) : (
-              admPg.pageItems.map((u) => (
-                <tr key={u.user_id}>
-                  {personCell(u)}
-                  {renderActs(u)}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        <Pager page={admPg.page} pages={admPg.pages} total={admPg.total} from={admPg.from} to={admPg.to} onPage={admPg.setPage} />
-      </div>
+      {canManage ? (
+        <>{adminsSection}{supervisorsSection}{operatorsSection}</>
+      ) : (
+        <>{operatorsSection}{supervisorsSection}{adminsSection}</>
+      )}
 
       <p className="sub foot">
         All-time numbers. Only active users can sign in.

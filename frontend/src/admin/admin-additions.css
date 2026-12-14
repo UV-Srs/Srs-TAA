@@ -165,3 +165,12 @@
 /* Page-title buttons (Download Excel / Download CSV / + Add User / + New Lot) on Team, Lots and Audit logs:
    same height, icon size (16px) and icon-to-text gap everywhere. */
 .adm-root .sv-hello .rowbtns .btn,.adm-root .au-head .au-dl{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+
+/* Super Admin dashboard: "View" period drop-down under the From / To dates. */
+.adm-root .dz-period{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.adm-root .dz-preset-wrap{display:flex;align-items:center;gap:8px}
+.adm-root .dz-preset{min-height:40px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:14px;background:var(--surface);color:var(--ink);cursor:pointer}
+@media (max-width: 640px){
+  .adm-root .dz-period{align-items:stretch;width:100%}
+  .adm-root .dz-preset-wrap .dz-preset{flex:1;min-width:0}
+}

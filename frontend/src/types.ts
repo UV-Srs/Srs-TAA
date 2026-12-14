@@ -186,6 +186,8 @@ export interface AuditLogEntry {
   ip_address?: string | null;
   user_agent?: string | null;
   created_at?: string | null;
+  /** The lot's barcode, for rows about a lot (sent by the server with each page). */
+  lot_number?: string | null;
 }
 
 export interface AuditLogPage {

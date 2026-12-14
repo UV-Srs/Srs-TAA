@@ -3,7 +3,9 @@ import type { User } from '../types';
 import { Header } from '../components/Header';
 import { LotQuotaBadge } from '../components/LotQuotaBadge';
 import { useSupervisorController } from './hooks/useSupervisorController';
-import { REVIEWABLE_STATUSES, supLots } from './logic/rules';
+import { REVIEWABLE_STATUSES } from './logic/rules';
+import { supervisorService } from './data';
+import { useLiveFetch } from '../components/useLiveFetch';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { LotsScreen } from './screens/LotsScreen';
 import { ReportScreen } from './screens/ReportScreen';
@@ -36,13 +38,15 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
     return () => ro.disconnect();
   }, []);
 
-  // Header notification click: open that lot like a row in the Lots list.
-  const openByCode = (code: string) => {
-    const lot = c.ws?.lots.find((l) => l.code === code);
+  // Header notification click: open that lot like a row in the Lots list (looked up on the server).
+  const openByCode = async (code: string) => {
+    const lot = await supervisorService.findLot(code).catch(() => null);
     if (lot) void c.openFromList(lot);
   };
 
-  const nWaiting = c.ws ? supLots(c.ws.lots).length : 0;
+  // Dashboard numbers (and the Lots badge): one server call, refreshed live.
+  const summary = useLiveFetch(() => supervisorService.getDashboard(), 'sv-dashboard');
+  const nWaiting = summary.data?.waiting ?? 0;
   const v = c.svView;
   const L = c.supLot;
   const lotReviewable = !!L && REVIEWABLE_STATUSES.includes(L.status);
@@ -64,7 +68,7 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
     body = <ReportScreen ws={c.ws} c={c} lot={L} readOnly />;
     lotOpen = true;
   } else if (v === 'dash') {
-    body = <DashboardScreen ws={c.ws} onGo={c.svgo} onScan={c.scan} msg={c.supMsg} />;
+    body = <DashboardScreen ws={c.ws} summary={summary.data} onGo={c.svgo} onScan={c.scan} msg={c.supMsg} />;
   } else {
     body = <LotsScreen ws={c.ws} c={c} />;
   }
@@ -77,7 +81,7 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
           onLogout={onLogout}
           activeTab="sheet"
           setActiveTab={() => undefined}
-          onSelectBatchByCode={openByCode}
+          onSelectBatchByCode={(code) => void openByCode(code)}
           sidebar="supervisor"
         />
       </div>

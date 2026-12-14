@@ -1,37 +1,36 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
-import type { InspectionBatch, SheetTemplate } from '../../types';
-import { Pager, usePagination } from '../Pager';
+import { fetchSheetList, type SheetListRow } from '../../api';
+import { Pager, PAGE_SIZE } from '../Pager';
+import { useLiveFetch } from '../useLiveFetch';
 import { fmtDateIST } from '../../lib/time';
 
 interface TemplateListProps {
-  sheets: SheetTemplate[];
-  /** Lots, used to show how many lots use each template (null: could not be loaded). */
-  batches: InspectionBatch[] | null;
-  onSelect: (sheetId: string) => void;
+  /** Open a template (its row is passed so the editor can show how many lots use it). */
+  onSelect: (row: SheetListRow) => void;
   /** "New template". Not given in view-only mode (Super Admin). */
   onNew?: () => void;
+  /** Changes after a template is saved: reload the page. */
+  reloadKey?: number;
 }
 
-/** Admin > Templates: a table of every template. Clicking a row opens its sheet. */
-export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onSelect, onNew }) => {
+/**
+ * Admin > Templates: a table of every template, one page at a time from GET /api/admin/sheet-list
+ * (searched on the server; each row carries its counts, not its check rows). Clicking a row opens its sheet.
+ */
+export const TemplateList: React.FC<TemplateListProps> = ({ onSelect, onNew, reloadKey = 0 }) => {
+  const [query, setQuery] = useState('');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => { const t = window.setTimeout(() => setQ(query), 300); return () => window.clearTimeout(t); }, [query]);
+  useEffect(() => { setPage(1); }, [q]);
 
-  const filtered = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!t) return sheets;
-    return sheets.filter((s) =>
-      [s.document_title, s.part_no, s.part_name, s.sheet_id, s.customer_name, s.created_by_name].some((v) => (v || '').toLowerCase().includes(t)),
-    );
-  }, [sheets, q]);
-
-  const lotCount = useMemo(() => {
-    const m = new Map<string, number>();
-    (batches || []).forEach((b) => m.set(b.sheet_id, (m.get(b.sheet_id) || 0) + 1));
-    return m;
-  }, [batches]);
-
-  const pg = usePagination(filtered, q);
+  const { data, loading, error } = useLiveFetch(() => fetchSheetList(page, PAGE_SIZE, q), `${page}|${q}|${reloadKey}`);
+  const rows = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => { if (data && page > pages) setPage(pages); }, [data, page, pages]);
+  const cur = Math.min(page, pages);
 
   return (
     <div className="sv-page tp-listpage">
@@ -53,13 +52,15 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
         <input
           type="search"
           className="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
           placeholder="Search name, part no., customer or creator"
           aria-label="Search templates"
           autoComplete="off"
         />
       </div>
+
+      {error && <div className="errmsg">{error}</div>}
 
       <div className="sv-card flush">
         <table className="vt sv-table ctable">
@@ -76,44 +77,46 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
             </tr>
           </thead>
           <tbody>
-            {sheets.length === 0 && (
+            {loading && !data && (
+              <tr><td colSpan={8} className="sub" style={{ padding: 22 }}>Loading templates…</td></tr>
+            )}
+            {data && rows.length === 0 && !q.trim() && (
               <tr><td colSpan={8} className="sub" style={{ padding: 22 }}>{onNew ? 'No templates yet. Create the first one with New template.' : 'No templates yet.'}</td></tr>
             )}
-            {sheets.length > 0 && filtered.length === 0 && (
+            {data && rows.length === 0 && q.trim() && (
               <tr><td colSpan={8} className="sub" style={{ padding: 22 }}>No templates match “{q}”.</td></tr>
             )}
-            {pg.pageItems.map((s) => {
-              const items = s.control_items || [];
-              const sup = items.filter((i) => i.assigned_role === 'supervisor').length;
-              const op = items.length - sup;
-              return (
-                <tr
-                  key={s.sheet_id}
-                  className="click"
-                  tabIndex={0}
-                  onClick={() => onSelect(s.sheet_id)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s.sheet_id); } }}
-                >
-                  <td className="ct-h">
-                    <b>{s.document_title || s.part_name || s.sheet_id}</b>
-                    <div className="sub mono">{s.sheet_id}</div>
-                  </td>
-                  <td data-label="Part no.">
-                    <span className="mono">{s.part_no || '—'}</span>
-                    {s.part_name && <div className="sub">{s.part_name}</div>}
-                  </td>
-                  <td data-label="Customer">{s.customer_name || '—'}</td>
-                  <td className="n" data-label="Operator checks">{op}</td>
-                  <td className="n" data-label="Supervisor dimensions">{sup}</td>
-                  <td className="n" data-label="Lots">{batches ? lotCount.get(s.sheet_id) || 0 : '—'}</td>
-                  <td data-label="Created by">{s.created_by_name || <span className="sub">—</span>}</td>
-                  <td className="sub" data-label="Created">{s.created_at ? fmtDateIST(s.created_at) : '—'}</td>
-                </tr>
-              );
-            })}
+            {rows.map((s) => (
+              <tr
+                key={s.sheet_id}
+                className="click"
+                tabIndex={0}
+                onClick={() => onSelect(s)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s); } }}
+              >
+                <td className="ct-h">
+                  <b>{s.document_title || s.part_name || s.sheet_id}</b>
+                  <div className="sub mono">{s.sheet_id}</div>
+                </td>
+                <td data-label="Part no.">
+                  <span className="mono">{s.part_no || '—'}</span>
+                  {s.part_name && <div className="sub">{s.part_name}</div>}
+                </td>
+                <td data-label="Customer">{s.customer_name || '—'}</td>
+                <td className="n" data-label="Operator checks">{s.operator_checks}</td>
+                <td className="n" data-label="Supervisor dimensions">{s.supervisor_dimensions}</td>
+                <td className="n" data-label="Lots">{s.lots}</td>
+                <td data-label="Created by">{s.created_by_name || <span className="sub">—</span>}</td>
+                <td className="sub" data-label="Created">{s.created_at ? fmtDateIST(s.created_at) : '—'}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
-        <Pager page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
+        <Pager
+          page={cur} pages={pages} total={total}
+          from={total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1} to={Math.min(total, cur * PAGE_SIZE)}
+          onPage={setPage}
+        />
       </div>
     </div>
   );

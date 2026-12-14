@@ -169,12 +169,10 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
   const heroCard = (
     <section className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center gap-5 lg:gap-8">
       <div className="flex flex-col min-[480px]:flex-row items-start min-[480px]:items-center gap-4 sm:gap-5 flex-1 min-w-0">
-        {/* Barcode tile doubles as the camera-scan trigger */}
-        <button
-          type="button"
-          onClick={openCamera}
-          title="Scan with camera"
-          className="shrink-0 w-20 h-16 sm:w-36 sm:h-24 rounded-xl bg-slate-100 hover:bg-slate-200 transition-colors flex items-center justify-center"
+        {/* Barcode tile: a picture only (not clickable). The camera opens from "Scan with camera". */}
+        <div
+          aria-hidden="true"
+          className="shrink-0 w-20 h-16 sm:w-36 sm:h-24 rounded-xl bg-slate-100 flex items-center justify-center"
         >
           <svg viewBox="0 0 112 64" className="w-14 sm:w-28 h-auto" aria-hidden="true">
             {[0, 5, 8, 14, 17, 22, 27, 30, 36, 39, 44, 47, 53, 58, 61, 66, 71, 74, 80, 83, 88, 92, 97, 100, 106].map((x, i) => (
@@ -182,7 +180,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
             ))}
             <rect x="0" y="17" width="112" height="2.5" fill="#EF4444" />
           </svg>
-        </button>
+        </div>
 
         <div className="min-w-0">
           <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${heroStatus.cls}`}>
@@ -191,7 +189,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           </span>
           <h2 className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight">Scan the lot barcode</h2>
           <p className="mt-1 text-sm text-slate-500 leading-relaxed">
-            Point the TAA device at the lot label. The inspection opens by itself.
+            Point the TFT device at the lot label. The inspection opens by itself.
           </p>
         </div>
       </div>
@@ -213,9 +211,12 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
             {isResolving ? 'Opening…' : 'Open'}
           </button>
         </form>
-        <p className={`mt-2 text-xs ${feedback?.isError ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
-          {feedback ? feedback.text : 'No device? Scan with the camera or take a photo of the barcode.'}
-        </p>
+        {/* Scan result only (no hint text when idle). */}
+        {feedback && (
+          <p className={`mt-2 text-xs ${feedback.isError ? 'text-red-600 font-medium' : 'text-slate-500'}`}>
+            {feedback.text}
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
           <button type="button" className="btn primary" onClick={openCamera} disabled={isResolving}>
             <Camera className="w-4 h-4" />

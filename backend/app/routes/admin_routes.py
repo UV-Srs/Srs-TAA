@@ -877,7 +877,12 @@ def search_audit_logs(
     total = query.count()
     items = query.order_by(AuditLog.created_at.desc(), AuditLog.log_id.desc()) \
         .offset((page - 1) * page_size).limit(page_size).all()
-    return {"items": items, "total": total, "page": page, "page_size": page_size}
+    # Lot barcodes for the rows on this page (the screen used to download every lot for this).
+    ids = {i.batch_id for i in items if i.batch_id}
+    codes = dict(db.query(InspectionBatch.batch_id, InspectionBatch.lot_number)
+                 .filter(InspectionBatch.batch_id.in_(ids)).all()) if ids else {}
+    rows = [{**AuditLogResponse.model_validate(i).model_dump(), "lot_number": codes.get(i.batch_id)} for i in items]
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/audit-logs/actions", response_model=List[str])

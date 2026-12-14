@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 /** Maximum rows shown in any table / list in the app. */
 export const PAGE_SIZE = 25;
+/** Lot lists in the Admin and Super Admin portal (dashboard Lots table, Lots page) show 10 lots per page. */
+export const LOTS_PAGE_SIZE = 10;
 
 /**
  * Client-side pagination for a list that is already loaded.

@@ -1,8 +1,9 @@
+from typing import Optional
 from datetime import datetime, timedelta
 import re
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -275,11 +276,19 @@ def _reviewing(db: Session, batch_id: int, user: User):
 
 @router.get("/workspace")
 def get_supervisor_workspace(
+    lot_id: Optional[int] = Query(None, ge=0, description="Only this lot (0 = no lots: just me and the users)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_supervisor),
 ):
-    """Users, templates and lots for the supervisor screens (replaces the prototype's seed() state)."""
-    return build_workspace(db, current_user)
+    """Users, templates and lots for the supervisor screens (replaces the prototype's seed() state).
+
+    The screens pass lot_id: the open lot only (its full detail), or 0 for none. Lists and dashboards
+    load their own pages (GET /api/supervisor/lots, /api/supervisor/dashboard, /api/lots, /api/dashboard).
+    Without lot_id every lot is returned (older callers and the tests)."""
+    if lot_id is None:
+        return build_workspace(db, current_user)
+    batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == lot_id).first() if lot_id else None
+    return build_workspace(db, current_user, [batch] if batch else [])
 
 
 @router.get("/lots/{batch_id}/report.pdf")

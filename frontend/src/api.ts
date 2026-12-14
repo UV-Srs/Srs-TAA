@@ -159,6 +159,158 @@ export async function updateSheet(sheetId: string, data: SheetTemplate): Promise
   });
 }
 
+// --- Paged lot lists (GET /api/lots): one page at a time, filtered and sorted on the server ---
+export type LotStatus = 'registered' | 'operator' | 'supervisor' | 'onhold' | 'completed';
+
+/** One lot table row (no parts or readings: those load only when a lot is opened). */
+export interface LotRow {
+  id: number;
+  code: string;
+  name: string;
+  sheet_id: string;
+  part_no: string | null;
+  part_name: string | null;
+  qty: number;
+  status: LotStatus;
+  backend_status: string;
+  round: number;
+  rev: number;
+  reopened: boolean;
+  operator: string | null;
+  supervisor: string | null;
+  prepared_by_name: string | null;
+  checked_by_name: string | null;
+  items_checked: number;
+  operator_ng: number;
+  ng_count: number;
+  ts: string | null;
+  date: string | null;
+  op_at: string | null;
+  sup_at: string | null;
+  updated_at: string | null;
+}
+
+export interface LotPage {
+  items: LotRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Every lot, ignoring the filters (the "N total" in a table header). */
+  total_all: number;
+  /** Part numbers that have lots (for the part-number filter). */
+  part_numbers: string[];
+}
+
+export interface LotQuery {
+  page?: number;
+  page_size?: number;
+  status?: LotStatus | '';
+  q?: string;
+  part?: string;
+  code?: string;
+  sort?: 'activity' | 'created';
+}
+
+export async function fetchLots(query: LotQuery = {}): Promise<LotPage> {
+  const params = new URLSearchParams();
+  Object.entries(query).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') params.set(k, String(v).trim());
+  });
+  return apiRequest<LotPage>(`/api/lots?${params.toString()}`);
+}
+
+/** The lot with exactly this barcode, or null (search box: Enter / scan opens it). */
+export async function findLotByCode(code: string): Promise<LotRow | null> {
+  if (!code.trim()) return null;
+  const res = await fetchLots({ code, page_size: 1 });
+  return res.items[0] ?? null;
+}
+
+// --- Admin / Super Admin dashboard: one endpoint per section (GET /api/dashboard/...) ---
+export interface DashPeriod { from?: string; to?: string }
+export interface DashKpis {
+  lots_inspected: number; being_inspected: number; part_items: number; bad_parts: number;
+  lots_completed: number; on_hold: number; spot_checks: number; waiting: number; oldest_wait_ts: string | null;
+}
+export interface DashDay { day: string; items: number; bad: number; lots: number }
+export interface DashFailedCheck { id: string; name: string; count: number }
+export interface DashPipelineRow { key: 'operator' | 'supervisor' | 'onhold' | 'completed'; label: string; count: number }
+export interface DashDecisions { approved: number; rejected: number; spot_checks: number; problems_found: number }
+export interface DashAttentionRow {
+  id: number; code: string; name: string; status: LotStatus;
+  kind: 'waiting' | 'out_of_spec' | 'reopened'; ts: string | null; count?: number; note?: string;
+}
+export interface DashAttentionPage { items: DashAttentionRow[]; total: number; page: number; page_size: number }
+export interface DashOperatorRow {
+  id: number; name: string; lots: number; items: number; bad: number; rate: number;
+  current: { done: number; qty: number } | null;
+}
+export interface DashSupervisorRow { id: number; name: string; lots: number; approved: number; rejected: number; out_of_spec: number }
+
+const dashQuery = (params: Record<string, string | number | undefined>) => {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') sp.set(k, String(v)); });
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+};
+export const fetchDashKpis = (p: DashPeriod) => apiRequest<DashKpis>(`/api/dashboard/kpis${dashQuery({ ...p })}`);
+export const fetchDashItemsPerDay = (p: DashPeriod) => apiRequest<DashDay[]>(`/api/dashboard/items-per-day${dashQuery({ ...p })}`);
+export const fetchDashFailedChecks = (p: DashPeriod) => apiRequest<DashFailedCheck[]>(`/api/dashboard/failed-checks${dashQuery({ ...p })}`);
+export const fetchDashPipeline = () => apiRequest<DashPipelineRow[]>('/api/dashboard/pipeline');
+export const fetchDashDecisions = (p: DashPeriod) => apiRequest<DashDecisions>(`/api/dashboard/decisions${dashQuery({ ...p })}`);
+export const fetchDashAttention = (page: number, pageSize: number) =>
+  apiRequest<DashAttentionPage>(`/api/dashboard/attention${dashQuery({ page, page_size: pageSize })}`);
+export const fetchDashOperators = (p: DashPeriod, limit?: number) =>
+  apiRequest<DashOperatorRow[]>(`/api/dashboard/operators${dashQuery({ ...p, limit })}`);
+export const fetchDashSupervisors = (p: DashPeriod, limit?: number) =>
+  apiRequest<DashSupervisorRow[]>(`/api/dashboard/supervisors${dashQuery({ ...p, limit })}`);
+
+// --- Team page: one role's table, one page at a time, with each person's numbers (GET /api/admin/team) ---
+export interface TeamOperatorStats { lots: number; items: number; bad: number; rate: number; current: { code: string; done: number; qty: number } | null }
+export interface TeamSupervisorStats { lots: number; approved: number; on_hold: number; rejected: number; out_of_spec: number; reviewing: boolean }
+export type TeamMember = User & { stats: TeamOperatorStats | TeamSupervisorStats | null };
+export interface TeamPage { items: TeamMember[]; total: number; page: number; page_size: number }
+export async function fetchTeamPage(role: 'operator' | 'supervisor' | 'admin', page: number, pageSize: number): Promise<TeamPage> {
+  return apiRequest<TeamPage>(`/api/admin/team?role=${role}&page=${page}&page_size=${pageSize}`);
+}
+
+// --- Templates table: one page of templates with their counts (GET /api/admin/sheet-list) ---
+export interface SheetListRow {
+  sheet_id: string; document_title: string; part_no: string | null; part_name: string | null; customer_name: string | null;
+  operator_checks: number; supervisor_dimensions: number; lots: number; inspected_lots: number;
+  created_by_name: string | null; created_at: string | null;
+}
+export interface SheetListPage { items: SheetListRow[]; total: number; page: number; page_size: number }
+export async function fetchSheetList(page: number, pageSize: number, q = '', partNo = ''): Promise<SheetListPage> {
+  const sp = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (q.trim()) sp.set('q', q.trim());
+  if (partNo.trim()) sp.set('part_no', partNo.trim());
+  return apiRequest<SheetListPage>(`/api/admin/sheet-list?${sp.toString()}`);
+}
+
+// --- Operator home: the operator's own lots, one page at a time (GET /api/batches/mine) ---
+export interface OperatorLotsPage {
+  items: InspectionBatch[];
+  total: number;
+  page: number;
+  page_size: number;
+  today: { lots: number; items: number; bad: number; total: number };
+}
+export async function fetchMyLots(page: number, pageSize: number, q = ''): Promise<OperatorLotsPage> {
+  const sp = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  if (q.trim()) sp.set('q', q.trim());
+  return apiRequest<OperatorLotsPage>(`/api/batches/mine?${sp.toString()}`);
+}
+/** The lot with exactly this barcode (any role), or null. */
+export async function findBatchByCode(code: string): Promise<{ batch_id: number; lot_number: string; status: string } | null> {
+  if (!code.trim()) return null;
+  try {
+    return await apiRequest(`/api/batches/find?code=${encodeURIComponent(code.trim())}`);
+  } catch {
+    return null;
+  }
+}
+
 // --- Batches ---
 export async function fetchBatches(): Promise<InspectionBatch[]> {
   return apiRequest<InspectionBatch[]>('/api/batches');

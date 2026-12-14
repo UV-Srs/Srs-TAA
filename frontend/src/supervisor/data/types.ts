@@ -153,6 +153,41 @@ export interface Workspace {
   serverTime: string;
 }
 
+/** One page of the supervisor's Lots list (GET /api/supervisor/lots): the page's lots in workspace shape. */
+export interface LotListPage extends Workspace {
+  total: number;
+  page: number;
+  page_size: number;
+  operators: { id: number; name: string }[];
+}
+
+export interface LotListQuery {
+  page?: number;
+  page_size?: number;
+  pre?: '' | 'returned' | 'onhold' | 'oos';
+  operator_id?: string;
+  q?: string;
+  code?: string;
+}
+
+/** Supervisor dashboard numbers (GET /api/supervisor/dashboard). */
+export interface SupervisorDashboard {
+  waiting: number;
+  oldest_wait_ts: string | null;
+  on_hold: number;
+  reopened: number;
+  out_of_spec: number;
+  operators: {
+    id: number; name: string;
+    current: { code: string; done: number; total: number } | null;
+    lots_today: number; items_today: number; bad_today: number;
+  }[];
+  reviewed_today: number;
+  readings_today: number;
+  reviewed_total: number;
+  failed_checks: { id: string; name: string | null; count: number }[];
+}
+
 /** Used only when a lot arrives without its own spotLimit; each sheet sets the real number. */
 export const DEFAULT_SPOT_CHECKS = 3;
 

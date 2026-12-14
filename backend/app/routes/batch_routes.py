@@ -1,9 +1,9 @@
 import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
-from sqlalchemy import func, or_
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File, Form
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, object_session
 
 from backend.app.database import get_db
@@ -13,7 +13,7 @@ from backend.app.models import (
 )
 from backend.app.schemas import (
     InspectionBatchResponse, InspectionBatchDetail, CellResponseItem, AttachmentResponse,
-    HoldReleaseRequest
+    HoldReleaseRequest, OperatorLotsPage
 )
 from backend.app.auth import get_current_user, require_any_authenticated, ADMIN_ROLES
 from backend.app.config import UPLOAD_DIR, MAX_UPLOAD_MB
@@ -23,6 +23,7 @@ from backend.app.audit import log_audit
 from backend.app.live_sync import notify_live
 from backend.app import quota, lot_claim
 from backend.app.supervisor_workspace import get_review, spot_check_progress
+from backend.app.dashboard import IST
 
 router = APIRouter(prefix="/api/batches", tags=["Batches & Cells"])
 
@@ -126,6 +127,69 @@ def list_batches(
     batches = db.query(InspectionBatch).order_by(InspectionBatch.created_at.desc()).all()
     bad = bad_item_counts(db)
     return [format_batch_response(b, bad.get(b.batch_id, 0)) for b in batches]
+
+# Lots the operator still has to finish come first on their home screen.
+OPERATOR_WAITING = ["CREATED_PENDING_OPERATOR", "OPERATOR_IN_PROGRESS", "pending", "op_progress"]
+
+
+@router.get("/mine", response_model=OperatorLotsPage)
+def list_my_lots(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    q: Optional[str] = Query(None, max_length=100, description="Barcode, part or line"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_any_authenticated),
+):
+    """The operator home's "Your recent lots": only lots this user scanned (prepared_by), one page at a time.
+    Unfinished lots first, then the most recently changed. `today` is the Today card (India time)."""
+    check_overdue_holds(db)
+    base = db.query(InspectionBatch).filter(InspectionBatch.prepared_by == current_user.user_id)
+
+    # Today card: over all of this user's lots, not just the page.
+    d = datetime.now(timezone.utc).astimezone(IST).date()
+    start = datetime.combine(d, datetime.min.time(), tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
+    done = base.filter(InspectionBatch.operator_submitted_at >= start,
+                       InspectionBatch.operator_submitted_at < start + timedelta(days=1)).all()
+    bad_today = bad_item_counts(db, [b.batch_id for b in done]) if done else {}
+    today = {
+        "lots": len(done),
+        "items": sum(b.lot_quantity or 0 for b in done),
+        "bad": sum(bad_today.get(b.batch_id, 0) for b in done),
+        "total": base.count(),
+    }
+
+    query = base
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        query = query.outerjoin(SheetTemplate, SheetTemplate.sheet_id == InspectionBatch.sheet_id).filter(or_(
+            InspectionBatch.lot_number.ilike(like), InspectionBatch.product_name.ilike(like),
+            SheetTemplate.part_name.ilike(like), InspectionBatch.line_name.ilike(like),
+        ))
+    total = query.count()
+    waiting_first = case((InspectionBatch.status.in_(OPERATOR_WAITING), 0), else_=1)
+    rows = (
+        query.order_by(waiting_first, func.coalesce(InspectionBatch.updated_at, InspectionBatch.created_at).desc(),
+                       InspectionBatch.batch_id.desc())
+        .offset((page - 1) * page_size).limit(page_size).all()
+    )
+    bad = bad_item_counts(db, [b.batch_id for b in rows]) if rows else {}
+    return {"items": [format_batch_response(b, bad.get(b.batch_id, 0)) for b in rows],
+            "total": total, "page": page, "page_size": page_size, "today": today}
+
+
+@router.get("/find")
+def find_batch(
+    code: str = Query(..., min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_any_authenticated),
+):
+    """The lot with exactly this barcode (header notifications open a lot by its code)."""
+    b = db.query(InspectionBatch).filter(func.upper(InspectionBatch.lot_number) == code.strip().upper()) \
+        .order_by(InspectionBatch.created_at.desc()).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Lot not found")
+    return {"batch_id": b.batch_id, "lot_number": b.lot_number, "status": b.status}
+
 
 @router.get("/{batch_id}", response_model=InspectionBatchDetail)
 def get_batch_detail(
