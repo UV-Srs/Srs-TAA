@@ -12,17 +12,21 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # PostgreSQL Database Configuration
-DB_USER = os.getenv("DB_USER", "postgres")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
+DB_USER = os.getenv("DB_USER", "taa_user")
+DB_PASSWORD = os.getenv("DB_PASSWORD") or ""
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = os.getenv("DB_PORT", "5432")
-DB_NAME = os.getenv("DB_NAME", "TAA")
+DB_NAME = os.getenv("DB_NAME", "taa_inspection")
 
 raw_db_url = os.getenv("DATABASE_URL")
 
 if raw_db_url:
     DATABASE_URL = raw_db_url
 else:
+    if not DB_PASSWORD:
+        raise RuntimeError(
+            "DB_PASSWORD is not set. Set it in the environment or in your .env file before starting the app."
+        )
     DATABASE_URL = f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
 # --- Security settings (all from the environment; see "Production security" in README.md) ---
