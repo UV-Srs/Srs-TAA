@@ -25,12 +25,13 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
   const [part, setPart] = useState('');
   const [stat, setStat] = useState<'' | LotStatus>('');
 
-  const { data, rows, loading, error, pager } = useServerLots({ q, part, status: stat, sort: 'activity' }, LOTS_PAGE_SIZE);
+  const { data, rows, loading, error, pager } = useServerLots({ q, part, status: stat, sort: 'updated' }, LOTS_PAGE_SIZE);
   const parts = data?.part_numbers ?? [];
 
   const opName = (l: LotRow) => shortName(l.operator) || '—';
   const supName = (l: LotRow) => shortName(l.supervisor) || '—';
-  const updated = (l: LotRow) => shortTime(protoTime(l.sup_at || l.op_at || l.date));
+  // Latest change to the lot, or when it was created; the table is sorted by this, newest first.
+  const updated = (l: LotRow) => shortTime(protoTime(l.updated_at || l.date));
 
   return (
     <div className="sv-page adm-lotspage">

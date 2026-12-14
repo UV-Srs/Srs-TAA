@@ -131,3 +131,13 @@ def test_activity_sort_matches_the_lots_page_order(client, admin):
     expected = [l["id"] for l in sorted(ws["lots"], key=lambda l: -ts(l))]  # stable: workspace is oldest first
     got = [i["id"] for i in _page(client, admin, page_size=100, sort="activity")["items"]]
     assert got == expected[:100]
+
+
+def test_updated_sort_is_latest_change_first(client, admin):
+    """sort=updated (Lots page): newest "Updated" first, with Updated = last change or creation time."""
+    from datetime import datetime
+
+    items = _page(client, admin, page_size=100, sort="updated")["items"]
+    assert all(i["updated_at"] and i["updated_at"].endswith("Z") for i in items)
+    times = [datetime.fromisoformat(i["updated_at"].replace("Z", "+00:00")) for i in items]
+    assert times == sorted(times, reverse=True)

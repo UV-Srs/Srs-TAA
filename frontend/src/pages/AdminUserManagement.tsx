@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import '../admin/team.css';
+import '../admin/templates.css'; // compact confirmation popup (.cd-modal)
+import { ConfirmDialog } from '../components/templates/ui';
 import { User, UserRole } from '../types';
 import {
   createUser, updateUser, deactivateUser, activateUser, deleteUser, fetchTeamPage,
@@ -13,12 +15,17 @@ import { isSuperAdmin } from '../lib/roles';
 /**
  * Admin Team page, as the reference design's admTeam(): Operators, Supervisors and Admins tables, each
  * loaded one page at a time from GET /api/admin/team with each person's all-time numbers (worked out on the
- * server), the add / edit form, inline delete confirmation, and the team Excel (CSV) download.
+ * server), the add / edit form, the delete confirmation popup, and the team Excel (CSV) download.
  *
  * Only the Super Admin (canManage) can add, edit, activate / deactivate or delete team members,
  * including Admins. An Admin sees the same page read-only: the whole team and its numbers, no actions.
  * The Super Admin's own account is not listed here and can't be changed from the app.
  */
+
+/** Full name: letters and single spaces between words. */
+const NAME_RE = /^\p{L}+(?: \p{L}+)*$/u;
+/** Username and employee ID: letters, numbers, "_" and "-". */
+const CODE_RE = /^[A-Za-z0-9_-]+$/;
 
 const opStats = (u: TeamMember) => u.stats as TeamOperatorStats | null;
 const supStats = (u: TeamMember) => u.stats as TeamSupervisorStats | null;
@@ -51,8 +58,20 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Inline delete confirmation state (user_id)
-  const [deletingUserId, setDeletingUserId] = useState<number | null>(null);
+  // Opening the form (Add or Edit) scrolls up to it and puts the cursor in the first box.
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const [formShowKey, setFormShowKey] = useState(0);
+  useEffect(() => {
+    if (!formShowKey) return;
+    const form = formRef.current;
+    if (!form) return;
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  }, [formShowKey]);
+
+  // Delete confirmation popup: the person being deleted, and whether the delete is running.
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const loadUsers = async () => { setReloadKey((k) => k + 1); };
 
@@ -67,6 +86,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     setIsActive(true);
     setFormError(null);
     setIsFormOpen(true);
+    setFormShowKey((k) => k + 1);
   };
 
   const handleOpenEdit = (u: User) => {
@@ -80,6 +100,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     setIsActive(u.is_active);
     setFormError(null);
     setIsFormOpen(true);
+    setFormShowKey((k) => k + 1);
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -88,12 +109,32 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
       setFormError('Enter the full name.');
       return;
     }
+    // empId holds the Username box.
     if (!empId.trim()) {
-      setFormError('Enter the employee ID.');
+      setFormError('Enter the username.');
       return;
     }
 
     const cleanUsername = empId.trim().toLowerCase();
+    const cleanName = fullName.trim().replace(/\s+/g, ' ');
+    const cleanEmpNo = employeeId.trim();
+
+    // Allowed characters. When editing, only changed values are checked, so older accounts
+    // (e.g. a name with a ".") can still be edited. The server checks the same rules.
+    const original = editingUserId ? [...operators, ...supervisors, ...admins].find((u) => u.user_id === editingUserId) : undefined;
+    const changed = (now: string, before?: string | null) => !original || now.toLowerCase() !== (before || '').toLowerCase();
+    if (changed(cleanName, original?.full_name) && !NAME_RE.test(cleanName)) {
+      setFormError('Full name can only contain letters and spaces.');
+      return;
+    }
+    if (cleanEmpNo && changed(cleanEmpNo, original?.employee_id) && !CODE_RE.test(cleanEmpNo)) {
+      setFormError('Employee ID can only contain letters, numbers, "_" and "-".');
+      return;
+    }
+    if (changed(cleanUsername, original?.username) && !CODE_RE.test(cleanUsername)) {
+      setFormError('Username can only contain letters, numbers, "_" and "-".');
+      return;
+    }
 
     // Quick check against the rows on screen; the server refuses a duplicate username anyway.
     const exists = [...operators, ...supervisors, ...admins].some((u) => u.user_id !== editingUserId && u.username.toLowerCase() === cleanUsername);
@@ -141,14 +182,20 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     }
   };
 
+  const closeDelete = useCallback(() => setDeletingUser(null), []);
+
   const handleConfirmDelete = async (u: User) => {
     try {
+      setIsDeleting(true);
       await deleteUser(u.user_id);
-      setDeletingUserId(null);
+      setDeletingUser(null);
       setStatusMsg({ type: 'info', text: `${u.full_name} deleted.` });
       await loadUsers();
     } catch (err: any) {
+      setDeletingUser(null);
       setStatusMsg({ type: 'error', text: err.message || 'Failed to delete user.' });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -194,7 +241,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     URL.revokeObjectURL(url);
   };
 
-  // Status + actions cells, with the inline delete confirmation (reference admTeam acts()).
+  // Status + actions cells (reference admTeam acts()). Delete opens a confirmation popup.
   // View only (Admin): just the status. The Super Admin's own row never gets actions.
   const renderActs = (u: User) => {
     const status = (
@@ -211,15 +258,6 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
         </>
       );
     }
-    if (deletingUserId === u.user_id) {
-      return (
-        <td className="acts" colSpan={2}>
-          <span className="sub">Delete {u.full_name}?</span>{' '}
-          <button type="button" className="btn" onClick={() => setDeletingUserId(null)}>Cancel</button>
-          <button type="button" className="btn danger" onClick={() => handleConfirmDelete(u)}>Delete</button>
-        </td>
-      );
-    }
     return (
       <>
         {status}
@@ -230,7 +268,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
           <button
             type="button"
             className="ibtn del"
-            onClick={() => setDeletingUserId(u.user_id)}
+            onClick={() => setDeletingUser(u)}
             title="Delete"
             aria-label={`Delete ${u.full_name}`}
           >
@@ -400,7 +438,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
 
       {/* Add / edit form (reference .sv-card.uform with .ugrid) */}
       {canManage && isFormOpen && (
-        <form className="sv-card uform" onSubmit={handleSaveUser}>
+        <form ref={formRef} className="sv-card uform" style={{ scrollMarginTop: 96 }} onSubmit={handleSaveUser}>
           <div className="ugrid">
             <label>
               Full name
@@ -474,6 +512,21 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
         All-time numbers. Only active users can sign in.
         {!canManage && ' View only: team members are added and changed by the Super Admin.'}
       </p>
+
+      {/* Delete confirmation popup */}
+      {deletingUser && (
+        <ConfirmDialog
+          title={`Delete ${deletingUser.full_name}?`}
+          confirmLabel="Delete"
+          danger
+          busy={isDeleting}
+          onConfirm={() => handleConfirmDelete(deletingUser)}
+          onCancel={closeDelete}
+        >
+          <b>{deletingUser.full_name}</b> ({deletingUser.employee_id || deletingUser.username}) will be removed from the team
+          and won't be able to sign in. This can't be undone.
+        </ConfirmDialog>
+      )}
     </div>
   );
 };

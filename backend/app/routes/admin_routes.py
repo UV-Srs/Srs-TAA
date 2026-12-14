@@ -60,6 +60,22 @@ def _managed_user(db: Session, user_id: int) -> User:
     return user
 
 
+# Team member fields: full name is letters and spaces; username and employee ID are letters,
+# numbers, "_" and "-".
+_FULL_NAME_RE = re.compile(r"[^\W\d_]+(?: [^\W\d_]+)*")
+_CODE_RE = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _check_user_fields(full_name: Optional[str], username: Optional[str], employee_id: Optional[str]) -> None:
+    """422 when a given field has characters that aren't allowed. None = not being set or changed."""
+    if full_name is not None and not _FULL_NAME_RE.fullmatch(full_name):
+        raise HTTPException(status_code=422, detail="Full name can only contain letters and spaces.")
+    if employee_id is not None and not _CODE_RE.fullmatch(employee_id):
+        raise HTTPException(status_code=422, detail='Employee ID can only contain letters, numbers, "_" and "-".')
+    if username is not None and not _CODE_RE.fullmatch(username):
+        raise HTTPException(status_code=422, detail='Username can only contain letters, numbers, "_" and "-".')
+
+
 @router.get("/users", response_model=List[UserResponse])
 def list_users(db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     return db.query(User).order_by(User.user_id.asc()).all()
@@ -73,6 +89,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user
         raise HTTPException(status_code=400, detail="Username is required")
     if not payload.password.strip():
         raise HTTPException(status_code=400, detail="Password is required")
+    full_name = " ".join(payload.full_name.split())  # trim and single spaces
+    _check_user_fields(full_name, username, employee_id)
     if db.query(User).filter(User.username == username).first():
         raise HTTPException(status_code=400, detail="Username already exists")
     if employee_id and db.query(User).filter(User.employee_id == employee_id).first():
@@ -81,7 +99,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user
     user = User(
         username=username,
         employee_id=employee_id,
-        full_name=payload.full_name.strip(),
+        full_name=full_name,
         password_hash=hash_password(payload.password.strip()),
         role=payload.role,
         is_active=True
@@ -105,10 +123,16 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
 
     username = payload.username.strip().lower() if payload.username is not None else user.username
     employee_id = (payload.employee_id or "").strip().upper() or None
-    full_name = payload.full_name.strip() if payload.full_name is not None else user.full_name
+    full_name = " ".join(payload.full_name.split()) if payload.full_name is not None else user.full_name
     role = payload.role if payload.role is not None else user.role
     if not username or not full_name:
         raise HTTPException(status_code=400, detail="Full name and username are required")
+    # Only values being changed are checked, so older accounts (e.g. a name with a ".") can still be edited.
+    _check_user_fields(
+        full_name if full_name != user.full_name else None,
+        username if username != user.username else None,
+        employee_id if employee_id and employee_id != user.employee_id else None,
+    )
     _check_managed_role(role)
     if user.user_id == current_user.user_id and (username != user.username or role != user.role):
         raise HTTPException(status_code=400, detail="You cannot change your own username or role")

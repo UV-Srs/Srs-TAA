@@ -18,7 +18,7 @@ from backend.app.auth import require_admin
 from backend.app.database import get_db
 from backend.app.models import InspectionBatch, SheetTemplate, SupervisorLotReview, User
 from backend.app.supervisor_workspace import (
-    COMPLETED, PROTO_STATUS, REVIEWABLE, get_review, lot_bad_summary, serialize_lot,
+    COMPLETED, PROTO_STATUS, REVIEWABLE, get_review, iso, lot_bad_summary, serialize_lot,
 )
 
 router = APIRouter(prefix="/api/lots", tags=["Lots"])
@@ -71,7 +71,8 @@ def _row(db: Session, b: InspectionBatch, users: dict) -> dict:
         "date": lot["date"],
         "op_at": (lot["op"] or {}).get("at") if lot["op"] else None,
         "sup_at": (lot["sup"] or {}).get("at") if lot["sup"] else None,
-        "updated_at": (b.updated_at or b.created_at).isoformat() if (b.updated_at or b.created_at) else None,
+        # Lots page "Updated": the latest change to the lot, or when it was created (UTC, marked with Z).
+        "updated_at": iso(b.updated_at or b.created_at),
     }
 
 
@@ -83,13 +84,14 @@ def list_lots(
     q: Optional[str] = Query(None, max_length=100, description="Lot barcode, name, part name, operator or supervisor"),
     part: Optional[str] = Query(None, max_length=100, description="Exact part number"),
     code: Optional[str] = Query(None, max_length=100, description="Exact lot barcode (scan / Enter to open)"),
-    sort: str = Query("activity", pattern="^(activity|created)$"),
+    sort: str = Query("activity", pattern="^(activity|created|updated)$"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     """One page of lots plus the totals the tables show.
 
-    sort=activity: newest state change first (the Lots page). sort=created: newest lot first (dashboard).
+    sort=updated: latest change (or creation) first, the Lots page's "Updated" column.
+    sort=activity: newest state change first. sort=created: newest lot first (dashboard).
     """
     Prep = aliased(User)
     Chk = aliased(User)
@@ -121,7 +123,10 @@ def list_lots(
 
     total = query.count()
 
-    if sort == "created":
+    if sort == "updated":
+        last = func.coalesce(InspectionBatch.updated_at, InspectionBatch.created_at)
+        query = query.order_by(last.desc(), InspectionBatch.batch_id.desc())
+    elif sort == "created":
         query = query.order_by(InspectionBatch.created_at.desc(), InspectionBatch.batch_id.desc())
     else:
         # Same moment the screens call "ts": when the lot reached its current state. Lots without one

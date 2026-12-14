@@ -45,13 +45,29 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
 
   const sectionItemErrors = validation.items;
 
+  // Text for the "i" beside the title, e.g. "Used by 3 lots (2 with inspection data)."
+  const usageText = usage && usage.total > 0
+    ? `Used by ${usage.total} lot${usage.total === 1 ? '' : 's'}`
+      + (usage.inspected > 0 ? ` (${usage.inspected} with inspection data)` : '') + '.'
+      + (readOnly ? '' : " Values already recorded are kept when you save. A row that has recorded values can't be deleted, and its input type, role and recorded samples can't be changed.")
+    : '';
+
   return (
     <div className="tp-ed one">
       {notice}
 
       <div className="tp-head">
         <div>
-          <h2>{draft.document_title.trim() || (isNew ? 'New template' : draft.sheet_id)}</h2>
+          <h2 className="tp-title">
+            {draft.document_title.trim() || (isNew ? 'New template' : draft.sheet_id)}
+            {/* "i" beside the title: hover / focus shows how many lots use this template. */}
+            {!isNew && usage && usage.total > 0 && (
+              <span className="tp-usage-i" tabIndex={0} aria-label={usageText}>
+                <Info className="w-5 h-5" aria-hidden="true" />
+                <span className="tp-usage-tip" role="tooltip">{usageText}</span>
+              </span>
+            )}
+          </h2>
           <p className="sub">
             {readOnly
               ? <span className="pill neutral sm">View only</span>
@@ -62,23 +78,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         </div>
       </div>
 
-      {!isNew && usage && usage.total > 0 && (
-        <div className="tp-usage">
-          <Info className="w-4 h-4" style={{ flex: 'none', marginTop: 2 }} />
-          <span>
-            Used by {usage.total} batch{usage.total === 1 ? '' : 'es'}
-            {usage.inspected > 0 && <> ({usage.inspected} with inspection data)</>}.
-            {!readOnly && <>{' '}Values already recorded are kept when you save. A row that has recorded values can't be deleted, and its input type, role and recorded samples can't be changed.</>}
-          </span>
-        </div>
-      )}
-
-      {readOnly ? (
-        <div className="tp-edit-hint">
-          <Info className="w-4 h-4" style={{ flex: 'none' }} />
-          View only. Templates are created and changed by an Admin.
-        </div>
-      ) : (
+      {!readOnly && (
         <div className="tp-edit-hint">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4ZM13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
           Every box on this page is editable. Tap a box to change it, then save.

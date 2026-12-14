@@ -208,7 +208,7 @@ export interface LotQuery {
   q?: string;
   part?: string;
   code?: string;
-  sort?: 'activity' | 'created';
+  sort?: 'activity' | 'created' | 'updated';
 }
 
 export async function fetchLots(query: LotQuery = {}): Promise<LotPage> {
