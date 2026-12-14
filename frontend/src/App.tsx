@@ -291,7 +291,11 @@ export const App: React.FC = () => {
           onSelectBatchByCode={handleSelectBatchByCode}
         />
 
-        {currentBatchId ? (
+        {activeTab === 'notifications' ? (
+          <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-5 sm:px-6 sm:py-8">
+            <NotificationsView onOpenLot={(code) => { handleSelectBatchByCode(code); setActiveTab('sheet'); }} />
+          </main>
+        ) : currentBatchId ? (
           <>
             {/* No visible scan bar here (per design), but a hardware scan still opens the next lot */}
             <UniversalScanBar
@@ -413,7 +417,7 @@ export const App: React.FC = () => {
             <AuditLogsView />
           )}
 
-          {activeTab === 'notifications' && currentUser.role === 'admin' && (
+          {activeTab === 'notifications' && (
             <NotificationsView onOpenLot={handleSelectBatchByCode} />
           )}
           {/* Powered by footer (scrolls with the page) */}

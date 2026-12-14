@@ -68,7 +68,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({ onOpenLot 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="sv-page">
+    <div className="adm-root sv-page">
       {/* Header (reference .sv-hello) */}
       <div className="sv-hello">
         <div>

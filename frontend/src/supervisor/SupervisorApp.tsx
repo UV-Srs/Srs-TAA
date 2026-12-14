@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { User } from '../types';
 import { Header } from '../components/Header';
 import { LotQuotaBadge } from '../components/LotQuotaBadge';
+import { NotificationsView } from '../pages/NotificationsView';
 import { useSupervisorController } from './hooks/useSupervisorController';
 import { REVIEWABLE_STATUSES, supLots } from './logic/rules';
 import { DashboardScreen } from './screens/DashboardScreen';
@@ -24,6 +25,7 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
   const c = useSupervisorController();
   const headerRef = useRef<HTMLDivElement>(null);
   const [hdr, setHdr] = useState(74);
+  const [showNotifs, setShowNotifs] = useState(false);
 
   // Prototype render(): --hdr = header height, used by the .svshell / .opshell heights.
   useLayoutEffect(() => {
@@ -75,9 +77,9 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
         <Header
           user={currentUser}
           onLogout={onLogout}
-          activeTab="sheet"
-          setActiveTab={() => undefined}
-          onSelectBatchByCode={openByCode}
+          activeTab={showNotifs ? 'notifications' : 'sheet'}
+          setActiveTab={(tab) => setShowNotifs(tab === 'notifications')}
+          onSelectBatchByCode={(code) => { openByCode(code); setShowNotifs(false); }}
           sidebar="supervisor"
         />
       </div>
@@ -85,18 +87,22 @@ export const SupervisorApp: React.FC<SupervisorAppProps> = ({ currentUser, onLog
         <div className={`svshell${lotOpen ? ' compact' : ''}`}>
           <nav className="svnav2" aria-label="Supervisor">
             <div className="nv-sec">Supervisor</div>
-            <button className={v === 'dash' ? 'on' : ''} onClick={() => c.svnav('dash')} title="Dashboard">
+            <button className={!showNotifs && v === 'dash' ? 'on' : ''} onClick={() => { setShowNotifs(false); c.svnav('dash'); }} title="Dashboard">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" /></svg>
               <span>Dashboard</span>
             </button>
-            <button className={v !== 'dash' ? 'on' : ''} onClick={() => c.svnav('lots')} title="Lots">
+            <button className={!showNotifs && v !== 'dash' ? 'on' : ''} onClick={() => { setShowNotifs(false); c.svnav('lots'); }} title="Lots">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
               <span>Lots</span>
               {nWaiting > 0 && <em className="nb">{nWaiting}</em>}
             </button>
             <LotQuotaBadge userId={currentUser.user_id} />
           </nav>
-          <div className="svbody">{body}</div>
+          <div className="svbody">
+            {showNotifs
+              ? <NotificationsView onOpenLot={(code) => { openByCode(code); setShowNotifs(false); }} />
+              : body}
+          </div>
         </div>
       </div>
     </div>
