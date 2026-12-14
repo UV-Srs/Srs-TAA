@@ -34,7 +34,7 @@ services:
       APP_ENV: ${APP_ENV:-production}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
-      RATE_LIMIT_MODE: ${RATE_LIMIT_MODE:-log}
+      RATE_LIMIT_MODE: ${RATE_LIMIT_MODE:-enforce}
     ports:
       # host port : container port. Default 8020; override with APP_PORT in .env.
       - "${APP_PORT:-8020}:8000"

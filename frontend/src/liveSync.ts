@@ -33,12 +33,14 @@ class LiveSyncClient {
     this.isConnecting = true;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host || 'localhost:8000';
-    const wsUrl = `${protocol}//${host}/ws/live?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${protocol}//${host}/ws/live`;
 
     try {
       this.ws = new WebSocket(wsUrl);
 
       this.ws.onopen = () => {
+        // Send JWT as the very first message so it never appears in server/proxy logs or browser history.
+        this.ws!.send(token);
         this.isConnected = true;
         this.isConnecting = false;
         this.failCount = 0;

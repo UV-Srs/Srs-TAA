@@ -29,13 +29,12 @@ else:
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 IS_PRODUCTION = APP_ENV == "production"
 
-_DEFAULT_SECRET_KEY = "taa_industrial_monochrome_secret_key_2026_x99"  # the old public fallback
-SECRET_KEY = os.getenv("SECRET_KEY", _DEFAULT_SECRET_KEY)
-if IS_PRODUCTION and (SECRET_KEY == _DEFAULT_SECRET_KEY or len(SECRET_KEY) < 32):
-    # Anyone who has read the source could forge an admin token with the default key.
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY or len(SECRET_KEY) < 32:
     raise RuntimeError(
-        "SECRET_KEY is missing, too short or still the built-in default. In production set a random "
-        "SECRET_KEY of at least 32 characters (for example: python -c \"import secrets; print(secrets.token_urlsafe(48))\")."
+        "SECRET_KEY is not set or too short (minimum 32 characters). "
+        "Add it to your .env file. Generate one with: "
+        "python -c \"import secrets; print(secrets.token_urlsafe(48))\""
     )
 
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
@@ -55,7 +54,7 @@ CORS_ORIGINS = _csv("CORS_ORIGINS")
 ENABLE_DOCS = os.getenv("ENABLE_DOCS", "false" if IS_PRODUCTION else "true").strip().lower() == "true"
 
 # "log" records would-be blocks without blocking; "enforce" returns 429. Start in log, then enforce.
-RATE_LIMIT_MODE = os.getenv("RATE_LIMIT_MODE", "log").strip().lower()
+RATE_LIMIT_MODE = os.getenv("RATE_LIMIT_MODE", "enforce").strip().lower()
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", 10))
 MAX_BODY_BYTES = int(os.getenv("MAX_BODY_KB", 1024)) * 1024  # non-upload request bodies
 UPLOAD_URL_TTL_SECONDS = int(os.getenv("UPLOAD_URL_TTL_SECONDS", 600))

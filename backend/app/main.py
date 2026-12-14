@@ -135,6 +135,20 @@ async def request_guard(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com data:; "
+        "img-src 'self' data: blob:; "
+        "connect-src 'self' ws: wss:; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'",
+    )
+    if os.getenv("HTTPS_ENABLED", "").strip().lower() in ("1", "true", "yes"):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     rate_headers = getattr(request.state, "rate_headers", None)
@@ -159,10 +173,14 @@ if CORS_ORIGINS:
 
 # WebSocket Endpoint for Live Real-Time Collaboration
 @app.websocket("/ws/live")
-async def websocket_live_endpoint(websocket: WebSocket, token: str = Query(default="")):
-    # Validate JWT before accepting the connection
+async def websocket_live_endpoint(websocket: WebSocket):
+    # Accept first so we can send a proper close frame on failure.
+    await websocket.accept()
     user_id: int | None = None
     try:
+        # The client must send the JWT as the very first text message (within 5 s).
+        # This keeps the token out of server logs, proxy access logs, and browser history.
+        token = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
         if not token:
             raise ValueError("no token")
         payload = _jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -178,9 +196,6 @@ async def websocket_live_endpoint(websocket: WebSocket, token: str = Query(defau
         finally:
             db.close()
     except Exception:
-        # Accept first so the close is a proper WS close frame, not a TCP reset.
-        # Without accept(), Vite's proxy sees ECONNRESET and logs a noisy error.
-        await websocket.accept()
         await websocket.close(code=4001)
         return
 
