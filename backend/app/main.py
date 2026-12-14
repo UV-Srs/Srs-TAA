@@ -201,7 +201,6 @@ async def websocket_live_endpoint(websocket: WebSocket):
 
     # One user may hold only a few connections (a browser tab or two, a phone), so nobody can open thousands.
     if live_manager.count_for_user(user_id) >= WS_MAX_CONNECTIONS_PER_USER:
-        await websocket.accept()
         await websocket.close(code=4008)
         return
 
