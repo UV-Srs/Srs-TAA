@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { fmtTimeIST, fmtDateTimeIST } from '../lib/time';
+import { isAdminRole } from '../lib/roles';
 import {
   InspectionBatch, User, ControlItem, CellResponse, OfflineMutation
 } from '../types';
@@ -545,7 +546,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
             )}
           </div>
 
-          {(currentUser.role === 'supervisor' || currentUser.role === 'admin') && (
+          {(currentUser.role === 'supervisor' || isAdminRole(currentUser.role)) && (
             <button
               type="button"
               onClick={() => setIsReleaseModalOpen(true)}
@@ -614,7 +615,7 @@ export const ChecksheetView: React.FC<ChecksheetViewProps> = ({
 
                 // PRD Section 2 Role-Based Visual Hierarchy
                 const isAssigned =
-                  currentUser.role === 'admin' ||
+                  isAdminRole(currentUser.role) ||
                   (isOpRole && (item.assigned_role === 'operator' || !item.assigned_role) && item.editable_by_operator !== false) ||
                   (isSupRole && (item.assigned_role === 'supervisor' || isCheckpoint));
 

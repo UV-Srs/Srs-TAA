@@ -5,6 +5,7 @@ import { User, QRResolveResult } from '../types';
 import { OnTheFlyRegisterModal } from './OnTheFlyRegisterModal';
 import { TFTScannerModal } from './TFTScannerModal';
 import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
+import { canCreateLotsAndTemplates, isSuperAdmin, isLotMissingError, lotNotCreatedMessage } from '../lib/roles';
 
 interface UniversalScanBarProps {
   currentUser: User;
@@ -91,6 +92,13 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
       }
     } catch (err: any) {
       const errStr = err.message || '';
+      // Super Admin: a code with no lot (unknown, or a template without a lot) just says so.
+      if (isSuperAdmin(currentUser.role) && isLotMissingError(err)) {
+        setFeedback({ text: lotNotCreatedMessage(cleanRaw), isError: true });
+        // The pop-up for hardware scans (listener) goes away by itself.
+        if (variant === 'listener') setTimeout(() => setFeedback(null), 5000);
+        return;
+      }
       if (errStr.includes('NOT_REGISTERED') || errStr.includes("isn't registered") || errStr.includes('404')) {
         let codeOnly = cleanRaw;
         try {
@@ -98,7 +106,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           if (match) codeOnly = match[0];
         } catch {}
 
-        if (currentUser.role === 'admin') {
+        if (canCreateLotsAndTemplates(currentUser.role)) {
           if (onRequestCreateBatch) {
             onRequestCreateBatch(codeOnly);
           } else {
@@ -336,7 +344,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
         }}
         onScanError={(code, err) => {
           const isNotFound = typeof err?.message === 'string' && (err.message.includes("isn't registered") || err.message.includes('NOT_REGISTERED'));
-          if (isNotFound && currentUser.role === 'admin' && onRequestCreateBatch) {
+          if (isNotFound && canCreateLotsAndTemplates(currentUser.role) && onRequestCreateBatch) {
             setIsCameraScannerOpen(false);
             onRequestCreateBatch(code);
           }

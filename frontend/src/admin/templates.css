@@ -130,3 +130,14 @@
 .adm-root .modal.cd-modal .modal-f{padding:12px 18px}
 .adm-root .modal.cd-modal .modal-f .btn{min-height:40px;padding:0 16px;font-size:14px}
 .adm-root .modal.cd-modal .cd-ico{width:32px;height:32px}
+
+/* View-only template (Super Admin): the editor sits in <fieldset class="tp-ro" disabled>.
+   Hide the buttons that only make sense when editing, and keep the locked values easy to read. */
+.adm-root .tp-ro .ts-act,
+.adm-root .tp-ro .tr-add,
+.adm-root .tp-ro .tr-x,
+.adm-root .tp-ro .ti-combo-btn{display:none}
+.adm-root .tp-ro input:disabled,
+.adm-root .tp-ro select:disabled,
+.adm-root .tp-ro textarea:disabled,
+.adm-root .tp-ro .ti:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:default}

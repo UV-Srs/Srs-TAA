@@ -12,6 +12,7 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const PAGE_SIZE = 25;
 const ROLES: { id: string; label: string }[] = [
   { id: '', label: 'All roles' },
+  { id: 'super_admin', label: 'Super Admin' },
   { id: 'admin', label: 'Admin' },
   { id: 'supervisor', label: 'Supervisor' },
   { id: 'operator', label: 'Operator' },
@@ -22,6 +23,7 @@ const fmtTime = fmtDateTimeIST;
 
 const rolePill = (role?: string | null) => {
   const r = (role || '').toLowerCase();
+  if (r === 'super_admin') return <span className="pill neutral sm">Super Admin</span>;
   if (r === 'admin') return <span className="pill neutral sm">Admin</span>;
   if (r === 'supervisor') return <span className="pill warn sm">Supervisor</span>;
   if (r === 'operator') return <span className="pill info sm">Operator</span>;

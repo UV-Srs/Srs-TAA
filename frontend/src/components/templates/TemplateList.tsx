@@ -9,7 +9,8 @@ interface TemplateListProps {
   /** Lots, used to show how many lots use each template (null: could not be loaded). */
   batches: InspectionBatch[] | null;
   onSelect: (sheetId: string) => void;
-  onNew: () => void;
+  /** "New template". Not given in view-only mode (Super Admin). */
+  onNew?: () => void;
 }
 
 /** Admin > Templates: a table of every template. Clicking a row opens its sheet. */
@@ -20,7 +21,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
     const t = q.trim().toLowerCase();
     if (!t) return sheets;
     return sheets.filter((s) =>
-      [s.document_title, s.part_no, s.part_name, s.sheet_id, s.customer_name].some((v) => (v || '').toLowerCase().includes(t)),
+      [s.document_title, s.part_no, s.part_name, s.sheet_id, s.customer_name, s.created_by_name].some((v) => (v || '').toLowerCase().includes(t)),
     );
   }, [sheets, q]);
 
@@ -39,11 +40,13 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
           <h2>Templates</h2>
           <p className="sub">Define what operators check, what supervisors verify, and the rules that apply.</p>
         </div>
-        <div className="rowbtns">
-          <button type="button" className="btn primary" onClick={onNew}>
-            <Plus className="w-4 h-4" aria-hidden="true" /> New template
-          </button>
-        </div>
+        {onNew && (
+          <div className="rowbtns">
+            <button type="button" className="btn primary" onClick={onNew}>
+              <Plus className="w-4 h-4" aria-hidden="true" /> New template
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="sv-tools">
@@ -52,7 +55,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
           className="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name, part no. or customer"
+          placeholder="Search name, part no., customer or creator"
           aria-label="Search templates"
           autoComplete="off"
         />
@@ -68,15 +71,16 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
               <th className="n">Operator checks</th>
               <th className="n">Supervisor dimensions</th>
               <th className="n">Lots</th>
+              <th>Created by</th>
               <th>Created</th>
             </tr>
           </thead>
           <tbody>
             {sheets.length === 0 && (
-              <tr><td colSpan={7} className="sub" style={{ padding: 22 }}>No templates yet. Create the first one with New template.</td></tr>
+              <tr><td colSpan={8} className="sub" style={{ padding: 22 }}>{onNew ? 'No templates yet. Create the first one with New template.' : 'No templates yet.'}</td></tr>
             )}
             {sheets.length > 0 && filtered.length === 0 && (
-              <tr><td colSpan={7} className="sub" style={{ padding: 22 }}>No templates match “{q}”.</td></tr>
+              <tr><td colSpan={8} className="sub" style={{ padding: 22 }}>No templates match “{q}”.</td></tr>
             )}
             {pg.pageItems.map((s) => {
               const items = s.control_items || [];
@@ -102,6 +106,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({ sheets, batches, onS
                   <td className="n" data-label="Operator checks">{op}</td>
                   <td className="n" data-label="Supervisor dimensions">{sup}</td>
                   <td className="n" data-label="Lots">{batches ? lotCount.get(s.sheet_id) || 0 : '—'}</td>
+                  <td data-label="Created by">{s.created_by_name || <span className="sub">—</span>}</td>
                   <td className="sub" data-label="Created">{s.created_at ? fmtDateIST(s.created_at) : '—'}</td>
                 </tr>
               );

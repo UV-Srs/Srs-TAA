@@ -14,7 +14,7 @@ export interface PersonRef {
 export interface WorkspaceUser {
   id: number;
   name: string;
-  role: 'admin' | 'supervisor' | 'operator';
+  role: 'super_admin' | 'admin' | 'supervisor' | 'operator';
   active: boolean;
 }
 

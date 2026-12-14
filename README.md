@@ -29,8 +29,8 @@ Srs-TAA/
 ├── backend/
 │   ├── .env.example          # Template for backend/.env (local runs)
 │   ├── requirements.txt      # runtime dependencies (requirements-dev.txt adds the test tools)
-│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0008 = later changes)
-│   ├── scripts/              # migrate.py, check_schema_drift.py
+│   ├── migrations/           # Alembic: env.py and versions/ (0001 = baseline schema, 0002-0011 = later changes)
+│   ├── scripts/              # migrate.py, check_schema_drift.py, create_super_admin.py
 │   ├── app/
 │   │   ├── main.py           # FastAPI app, WebSocket, health check, SPA serving
 │   │   ├── config.py         # Reads .env (DB_TYPE, DB_*, SECRET_KEY, ...)
@@ -205,12 +205,16 @@ docker rm -f taa-test-pg
 createdb -U postgres taa_inspection
 ```
 
-Tables are created by migrations (`alembic upgrade head`, see **Section 6**). The application no longer creates or alters tables itself. The application never inserts data, not even users: create the first administrator yourself:
+Tables are created by migrations (`alembic upgrade head`, see **Section 6**). The application no longer creates or alters tables itself. The application never inserts data, not even users: create the Super Admin yourself with the setup command (it asks for the password):
 
 ```bash
-python -c "import bcrypt; print(bcrypt.hashpw(b'ChooseAStrongPassword', bcrypt.gensalt()).decode())"
-psql -U postgres -d taa_inspection -c "INSERT INTO users (username, full_name, password_hash, role, is_active) VALUES ('admin', 'Administrator', '<paste the hash>', 'admin', true);"
+python backend/scripts/create_super_admin.py --username superadmin --full-name "Plant Super Admin"
+# Docker: docker compose exec app python backend/scripts/create_super_admin.py --username superadmin --full-name "..."
+# Make an existing account (e.g. today's admin) the Super Admin instead:
+python backend/scripts/create_super_admin.py --username admin --promote
 ```
+
+There can be only one Super Admin (migration 0011 enforces it); the command refuses to run if one exists. The Super Admin then adds the Admins, Supervisors and Operators from the Team screen.
 
 > **Already have a database with data?** Do not run `alembic upgrade head` on it. Follow *Adopting an existing database* in Section 6 first. The app refuses to start on an unmarked database.
 
@@ -223,7 +227,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 1. `APP_ENV=production` and a random `SECRET_KEY` of 32+ characters (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). The app will not start otherwise.
 2. `TRUSTED_PROXIES` to the proxy's address, so the real client address is used for limits and the audit log. Start the app with `python run.py` (the Docker image does); if you run `uvicorn` yourself add `--no-proxy-headers`, otherwise uvicorn believes `X-Forwarded-For` from 127.0.0.1 on its own.
 3. `CORS_ORIGINS` only if another website must call the API.
-4. Create the first administrator by hand (the app creates no accounts), then add everyone else from the Team screen. Use strong passwords.
+4. Create the Super Admin with `backend/scripts/create_super_admin.py` (the app creates no accounts), then the Super Admin adds everyone else from the Team screen. Use strong passwords.
 
 **What is enforced**
 - Every `/api` route needs a login token except `POST /api/auth/login`. `backend/tests/test_security.py` fails if a new route is added without one.
@@ -234,7 +238,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 
 **Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit with the matching `RATE_LIMIT_<GROUP>` setting, then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
 
-**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (50) different lots per day, and each admin can create `LOT_CREATE_LIMIT` (50) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/50" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (50) different lots per day, and each admin (and the Super Admin) can create `LOT_CREATE_LIMIT` (50) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/50" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 
@@ -250,11 +254,11 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 - **Responsive Layout:** On tablets and phones the batch queue collapses above the checksheet, secondary table columns (Stage, Method, Owner) fold into the item cell, and touch targets are enlarged.
 
 ### 2. User Lifecycle & Audit Trail
-- Admin can create, activate, deactivate, and delete user accounts.
+- **Roles:** Super Admin (one per installation), Admin, Supervisor, Operator. The Super Admin has the full admin portal and is the only role that can add, edit, activate, deactivate and delete Admin, Supervisor and Operator accounts. Admins see the whole team (including the Admins and the Super Admin) read-only and keep every other admin feature. Nobody can change the Super Admin account from the app.
 - **Audit history is kept.** Deactivating (`PATCH /api/admin/users/{id}/deactivate`) or deleting (`DELETE /api/admin/users/{id}`) a user no longer removes their audit rows. The user's name and role are copied onto each row, and the database sets the user link to `NULL` on delete.
 - **No secrets in the log.** Passwords, tokens and other sensitive keys are redacted before a row is saved.
 - **Events logged:** sign-in, failed sign-in, sign-out, user create/activate/deactivate/delete, batch and review actions, and report/CSV exports. Each row records the IP address and browser. Five failed sign-ins in 15 minutes raise an admin alert.
-- **Audit page (admin):** server-side paging, search, action / role / date filters, a detail view and CSV export (`GET /api/admin/audit-logs/search`, `/actions`, `/export`).
+- **Audit page (Admin and Super Admin):** server-side paging, search, action / role / date filters, a detail view and CSV export (`GET /api/admin/audit-logs/search`, `/actions`, `/export`).
 
 ### 2a. Notifications
 - The bell (top right) shows recent notifications. **View all notifications** opens a paged Notifications page with type filter, All/Unread and *Mark all read*.
@@ -327,13 +331,14 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 | `backend/app/migrations_check.py` | Read-only checks: which version the database is at, and whether its schema matches the models. |
 | `backend/scripts/migrate.py` | What Docker runs: `alembic upgrade head`, but it refuses to touch a database that has tables and no version. |
 | `backend/scripts/check_schema_drift.py` | The read-only check that must pass before an existing database is stamped. |
+| `backend/scripts/create_super_admin.py` | Creates the one Super Admin account (or `--promote`s an existing one). Refuses if a Super Admin already exists. |
 
 - **The app never creates or changes tables.** At startup it only verifies the database is at the current migration, and **refuses to start** (with the exact next step) if it is not. It never inserts any data.
 - **Which database an Alembic command acts on:** `ALEMBIC_DATABASE_URL` if you set it, otherwise the same settings the app uses (`backend/.env`). The target host and database name are **printed on every command**. Read that line before continuing.
 - Run every `alembic` command from the project root (the folder containing `alembic.ini`).
 - Migration `0001` cannot be downgraded: the generated downgrade would drop every table, so it is blocked on purpose. Restoring the backup is the way back from the baseline.
 
-> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), `0007` adds `supervisor_lot_reviews.disposition_remarks`, and `0008` replaces it with `check_remarks` (the supervisor's remark per changed check). The current head is `0008`.
+> **Later migrations:** `0002`-`0004` run automatically at container start. `0004` adds the audit columns and indexes (audit user link becomes `ON DELETE SET NULL`), notification `kind`/`severity`, and the `notification_reads` table, and back-fills existing rows. The examples below show `0001` as the baseline; `0006` adds `sheet_templates.spot_check_count` (supervisor samples per lot, set per sheet by the admin; existing sheets keep 3, new sheets default to 5), `0007` adds `supervisor_lot_reviews.disposition_remarks`, and `0008` replaces it with `check_remarks` (the supervisor's remark per changed check). `0009` adds the `lot_quota_uses` ledger, `0010` the template rules (lot size, samples per lot, frequency), and `0011` a unique index that allows only one Super Admin. The current head is `0011`.
 
 ### Fresh database (new, empty)
 
@@ -342,7 +347,7 @@ The database structure is owned by **Alembic migrations**, not by the applicatio
 # backend\.env (or $env:ALEMBIC_DATABASE_URL) must point at the NEW, EMPTY database
 alembic upgrade head      # creates every table; prints "Running upgrade  -> 0001, baseline"
 alembic current           # expect: 0001 (head)
-python run.py             # starts (inserts no data; create the first admin yourself)
+python run.py             # starts (inserts no data; create the Super Admin with backend/scripts/create_super_admin.py)
 ```
 
 Docker does this for you: the container runs `backend/scripts/migrate.py` before the app, and if that fails the container exits and the app never starts.

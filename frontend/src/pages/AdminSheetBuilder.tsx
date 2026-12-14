@@ -23,7 +23,12 @@ type Banner = { type: 'success' | 'error'; text: string; kind?: 'validation' } |
  * re-read from the server, so what is on screen is what was stored. Rows are sent with their
  * item_id, so the server updates them in place and recorded inspection values stay attached.
  */
-export const AdminSheetBuilder: React.FC = () => {
+interface AdminSheetBuilderProps {
+  /** View only (Super Admin): no New template, no editing, no saving. */
+  readOnly?: boolean;
+}
+
+export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false }) => {
   const [sheets, setSheets] = useState<SheetTemplate[]>([]);
   const [batches, setBatches] = useState<InspectionBatch[] | null>([]);
   const [loading, setLoading] = useState(true);
@@ -61,7 +66,8 @@ export const AdminSheetBuilder: React.FC = () => {
   const clientValidation = useMemo(() => validate(draft, isNew), [draft, isNew]);
   const validation = useMemo(() => withServerErrors(clientValidation, draft, serverErrors), [clientValidation, draft, serverErrors]);
   const serverBasic: FieldErrors = serverErrors?.basic ?? {};
-  const dirty = useMemo(() => snapshot(draft) !== baseline, [draft, baseline]);
+  // In view-only mode nothing can be edited, so nothing is ever unsaved.
+  const dirty = useMemo(() => !readOnly && snapshot(draft) !== baseline, [draft, baseline, readOnly]);
 
   // Batches that use the open template (informational: saving keeps what was recorded on them).
   const usage = useMemo(() => {
@@ -279,6 +285,7 @@ export const AdminSheetBuilder: React.FC = () => {
   };
 
   const handleSave = () => {
+    if (readOnly) return;
     setShowErrors(true);
     if (clientValidation.total > 0) {
       setBanner({ type: 'error', kind: 'validation', text: 'Some fields need attention. Fix the highlighted items before saving.' });
@@ -376,7 +383,7 @@ export const AdminSheetBuilder: React.FC = () => {
               const s = sheets.find((x) => x.sheet_id === id);
               if (s) { open(s); setBanner(null); setView('edit'); }
             }}
-            onNew={() => { openBlank(); setBanner(null); setView('edit'); }}
+            onNew={readOnly ? undefined : () => { openBlank(); setBanner(null); setView('edit'); }}
           />
       ) : (
       <div className="tp-wrap tp-single">
@@ -384,6 +391,7 @@ export const AdminSheetBuilder: React.FC = () => {
         <button type="button" className="linkbtn tp-back" onClick={backToList}>← All templates</button>
         <TemplateEditor
           key={editorKey}
+          readOnly={readOnly}
           notice={notice}
           draft={draft}
           isNew={isNew}

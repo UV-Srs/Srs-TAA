@@ -70,7 +70,28 @@ def require_roles(allowed_roles: List[str]):
         return current_user
     return role_checker
 
-require_admin = require_roles(["admin"])
-require_supervisor = require_roles(["supervisor", "admin"])
-require_operator = require_roles(["operator", "admin"])
-require_any_authenticated = require_roles(["admin", "supervisor", "operator"])
+# The Super Admin has every admin permission and, in addition, is the only role that can add, edit,
+# activate / deactivate or delete user accounts. One active Super Admin per installation.
+SUPER_ADMIN = "super_admin"
+ADMIN_ROLES = ("super_admin", "admin")
+# Roles the Super Admin can give to the accounts they manage (never another Super Admin).
+MANAGED_ROLES = ("operator", "supervisor", "admin")
+
+
+def is_admin_role(role: Optional[str]) -> bool:
+    """True for the Admin and the Super Admin (everything an admin can see or do)."""
+    return role in ADMIN_ROLES
+
+
+def can_create_lots_and_templates(role: Optional[str]) -> bool:
+    """Only the Admin creates and edits templates and creates lots. The Super Admin only views them."""
+    return role == "admin"
+
+
+require_super_admin = require_roles([SUPER_ADMIN])
+require_admin = require_roles(list(ADMIN_ROLES))
+# Creating / editing templates and creating lots: the Admin only (not the Super Admin).
+require_template_and_lot_admin = require_roles(["admin"])
+require_supervisor = require_roles(["supervisor", *ADMIN_ROLES])
+require_operator = require_roles(["operator", *ADMIN_ROLES])
+require_any_authenticated = require_roles([*ADMIN_ROLES, "supervisor", "operator"])

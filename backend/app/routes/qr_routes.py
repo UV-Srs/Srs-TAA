@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.database import get_db
 from backend.app.models import User, SheetTemplate, InspectionBatch
 from backend.app.schemas import QRResolveResponse
-from backend.app.auth import get_current_user
+from backend.app.auth import get_current_user, can_create_lots_and_templates, ADMIN_ROLES, SUPER_ADMIN
 from backend.app import quota, lot_claim
 from backend.app.qr_engine import generate_qr_base64, generate_barcode_base64
 from backend.app.live_sync import notify_live, notify_user
@@ -181,11 +181,13 @@ def resolve_code(
             "user_id": current_user.user_id,
             "role": current_user.role,
         }
-        store = _load_pending()
-        store[str(current_user.user_id)] = _not_found_payload
-        _save_pending(store)
-        # Send only to the user whose scan triggered this — not all connected clients
-        notify_user(current_user.user_id, "SCAN_NOT_FOUND", _not_found_payload)
+        # The Super Admin does not create lots, so there is no create-lot dialog to open for them.
+        if current_user.role != SUPER_ADMIN:
+            store = _load_pending()
+            store[str(current_user.user_id)] = _not_found_payload
+            _save_pending(store)
+            # Send only to the user whose scan triggered this — not all connected clients
+            notify_user(current_user.user_id, "SCAN_NOT_FOUND", _not_found_payload)
         raise HTTPException(
             status_code=404,
             detail={
@@ -230,9 +232,9 @@ def resolve_code(
             }
         }
     else:
-        # A template exists but the admin has not created a batch (lot) for it yet: operators and supervisors
-        # cannot open the sheet until then. (Admins still get the template back, as before.)
-        if current_user.role in ("operator", "supervisor"):
+        # A template exists but the admin has not created a batch (lot) for it yet: operators, supervisors and
+        # the Super Admin are told the lot is not created yet. (The Admin still gets the template back.)
+        if not can_create_lots_and_templates(current_user.role):
             raise _batch_not_created()
         return {
             "type": "TEMPLATE",
@@ -259,7 +261,7 @@ def start_inspection_from_template(
     current_user: User = Depends(get_current_user)
 ):
     """Create the first inspection batch when an operator scans a known part label."""
-    if current_user.role not in {"operator", "supervisor", "admin"}:
+    if current_user.role not in {"operator", "supervisor", *ADMIN_ROLES}:
         raise HTTPException(status_code=403, detail="Not allowed to start an inspection")
 
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == sheet_id).first()
@@ -277,7 +279,8 @@ def start_inspection_from_template(
         return {"batch_id": batch.batch_id}
 
     # Only the admin creates batches. Until they have, an operator or supervisor cannot open this sheet.
-    if current_user.role != "admin":
+    # The Super Admin views lots but does not create them.
+    if not can_create_lots_and_templates(current_user.role):
         raise _batch_not_created()
 
     # The lot is named by the part number exactly as it was typed (no prefix).

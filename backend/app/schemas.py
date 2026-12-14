@@ -14,7 +14,7 @@ class UserCreate(BaseModel):
     employee_id: Optional[str] = None
     full_name: str
     password: str
-    role: str  # 'admin', 'supervisor', 'operator'
+    role: str  # 'admin', 'supervisor', 'operator' (a Super Admin is created only by the setup command)
 
 class UserUpdate(BaseModel):
     username: Optional[str] = None
@@ -273,6 +273,7 @@ class SheetTemplateResponse(BaseModel):
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
+    created_by_name: Optional[str] = None  # full name of the admin who created the template
     created_at: Optional[datetime] = None
     control_items: List[ControlItemResponse] = []
 

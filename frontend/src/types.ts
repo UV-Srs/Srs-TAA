@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'supervisor' | 'operator';
+export type UserRole = 'super_admin' | 'admin' | 'supervisor' | 'operator';
 
 export type BatchStatus =
   | 'CREATED_PENDING_OPERATOR'
@@ -65,6 +65,8 @@ export interface SheetTemplate {
   qr_code_value?: string;
   barcode_value?: string;
   created_by?: number;
+  /** Full name of the admin who created the template. */
+  created_by_name?: string | null;
   created_at?: string;
   control_items: ControlItem[];
 }

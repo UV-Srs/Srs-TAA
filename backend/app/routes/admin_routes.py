@@ -18,7 +18,9 @@ from backend.app.schemas import (
     UserCreate, UserUpdate, UserResponse, SheetTemplateCreate, SheetTemplateResponse, SHEET_ID_PATTERN,
     BatchCreate, QuickBatchRegisterRequest, InspectionBatchResponse, AuditLogResponse, AuditLogPage
 )
-from backend.app.auth import require_admin, hash_password
+from backend.app.auth import (
+    require_admin, require_super_admin, require_template_and_lot_admin, hash_password, MANAGED_ROLES, SUPER_ADMIN,
+)
 from backend.app.ratelimit import login_guard
 from backend.app import quota
 from backend.app.audit import log_audit
@@ -39,13 +41,32 @@ from backend.app.routes.batch_routes import format_batch_response
 router = APIRouter(prefix="/api/admin", tags=["Admin Management"])
 
 # --- User Management (FR-002, FR-005) ---
+# Admins and the Super Admin can see the whole team. Only the Super Admin can add, edit, activate /
+# deactivate or delete accounts, and only Admin, Supervisor and Operator accounts: the Super Admin
+# account itself can't be changed through these endpoints.
+
+def _check_managed_role(role: str) -> None:
+    if role not in MANAGED_ROLES:
+        raise HTTPException(status_code=400, detail="Invalid role. Choose Admin, Supervisor or Operator.")
+
+
+def _managed_user(db: Session, user_id: int) -> User:
+    """The account to change: 404 if it does not exist, 403 if it is the Super Admin."""
+    user = db.query(User).filter(User.user_id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.role == SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="The Super Admin account can't be changed here.")
+    return user
+
 
 @router.get("/users", response_model=List[UserResponse])
 def list_users(db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
     return db.query(User).order_by(User.user_id.asc()).all()
 
 @router.post("/users", response_model=UserResponse)
-def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user: User = Depends(require_super_admin)):
+    _check_managed_role(payload.role)
     username = payload.username.strip().lower()
     employee_id = (payload.employee_id or "").strip().upper() or None
     if not username:
@@ -79,10 +100,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user
     return user
 
 @router.put("/users/{user_id}", response_model=UserResponse)
-def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
-    user = db.query(User).filter(User.user_id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db), current_user: User = Depends(require_super_admin)):
+    user = _managed_user(db, user_id)
 
     username = payload.username.strip().lower() if payload.username is not None else user.username
     employee_id = (payload.employee_id or "").strip().upper() or None
@@ -90,8 +109,7 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
     role = payload.role if payload.role is not None else user.role
     if not username or not full_name:
         raise HTTPException(status_code=400, detail="Full name and username are required")
-    if role not in ("operator", "supervisor", "admin"):
-        raise HTTPException(status_code=400, detail="Invalid role")
+    _check_managed_role(role)
     if user.user_id == current_user.user_id and (username != user.username or role != user.role):
         raise HTTPException(status_code=400, detail="You cannot change your own username or role")
     if db.query(User).filter(User.username == username, User.user_id != user.user_id).first():
@@ -137,11 +155,9 @@ def reset_login_lockouts(db: Session = Depends(get_db), current_user: User = Dep
 
 
 @router.patch("/users/{user_id}/deactivate")
-def deactivate_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def deactivate_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_super_admin)):
     """Deactivates an account. Its audit history is kept."""
-    user = db.query(User).filter(User.user_id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = _managed_user(db, user_id)
 
     user.is_active = False
     db.commit()
@@ -155,10 +171,8 @@ def deactivate_user(user_id: int, db: Session = Depends(get_db), current_user: U
     }
 
 @router.patch("/users/{user_id}/activate")
-def activate_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
-    user = db.query(User).filter(User.user_id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+def activate_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_super_admin)):
+    user = _managed_user(db, user_id)
 
     user.is_active = True
     db.commit()
@@ -167,11 +181,9 @@ def activate_user(user_id: int, db: Session = Depends(get_db), current_user: Use
     return {"success": True, "message": f"User {user.username} activated."}
 
 @router.delete("/users/{user_id}")
-def delete_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def delete_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_super_admin)):
     """Deletes an account. Their audit rows stay (the database clears the link, the name is kept on each row)."""
-    user = db.query(User).filter(User.user_id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    user = _managed_user(db, user_id)
 
     _user_event(db, current_user, "USER_DELETED", user,
                 f"{current_user.full_name} deleted the account of {user.full_name} ({user.username}).")
@@ -213,7 +225,7 @@ def _conflict(message: str, errors: List[dict]) -> HTTPException:
 
 
 @router.post("/sheets", response_model=SheetTemplateResponse)
-def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), current_user: User = Depends(require_template_and_lot_admin)):
     if not SHEET_ID_PATTERN.match(payload.sheet_id):
         raise HTTPException(status_code=422, detail=[{
             "loc": ["body", "sheet_id"], "type": "value_error",
@@ -281,7 +293,7 @@ def get_sheet(sheet_id: str, db: Session = Depends(get_db), current_user: User =
     return template
 
 @router.put("/sheets/{sheet_id}", response_model=SheetTemplateResponse)
-def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depends(get_db), current_user: User = Depends(require_template_and_lot_admin)):
     """
     Updates a template IN PLACE.
 
@@ -430,7 +442,7 @@ def _lot_code(value: Optional[str]) -> str:
     return code
 
 @router.post("/batches", response_model=InspectionBatchResponse)
-def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_user: User = Depends(require_template_and_lot_admin)):
     template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
     if not template:
         raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
@@ -471,7 +483,7 @@ def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_us
 def quick_register_batch(
     payload: QuickBatchRegisterRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin)
+    current_user: User = Depends(require_template_and_lot_admin)
 ):
     """
     FR-019: On-the-fly registration when Admin scans an unregistered code.

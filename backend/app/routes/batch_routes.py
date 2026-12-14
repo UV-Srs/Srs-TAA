@@ -15,7 +15,7 @@ from backend.app.schemas import (
     InspectionBatchResponse, InspectionBatchDetail, CellResponseItem, AttachmentResponse,
     HoldReleaseRequest
 )
-from backend.app.auth import get_current_user, require_any_authenticated
+from backend.app.auth import get_current_user, require_any_authenticated, ADMIN_ROLES
 from backend.app.config import UPLOAD_DIR, MAX_UPLOAD_MB
 from backend.app.upload_security import detect_image_type, sign_upload_url
 from backend.app.notifications import check_overdue_holds, send_notification
@@ -183,7 +183,7 @@ def open_batch_workflow(
             action_type="OPERATOR_STARTED_INSPECTION", sheet_id=batch.sheet_id, batch_id=batch.batch_id,
             details={"round": batch.round}
         )
-    elif current_user.role in ["supervisor", "admin"] and batch.status in ["OPERATOR_APPROVED", "OPERATOR_REJECTED", "op_approved", "op_rejected"]:
+    elif current_user.role in ["supervisor", *ADMIN_ROLES] and batch.status in ["OPERATOR_APPROVED", "OPERATOR_REJECTED", "op_approved", "op_rejected"]:
         batch.status = "SUPERVISOR_IN_PROGRESS"
         changed = True
         log_audit(
@@ -338,7 +338,7 @@ def release_batch_hold(
     - 'reject': Batch becomes REJECTED.
     - 'reinspect': Increments round, returns to CREATED_PENDING_OPERATOR, preserves sign-off history.
     """
-    if current_user.role not in ["supervisor", "admin"]:
+    if current_user.role not in ["supervisor", *ADMIN_ROLES]:
         raise HTTPException(status_code=403, detail="Only Supervisors and Admins can release a hold.")
 
     batch = db.query(InspectionBatch).filter(InspectionBatch.batch_id == batch_id).first()

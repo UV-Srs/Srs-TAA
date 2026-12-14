@@ -7,6 +7,8 @@ import { type CheckKind, type DraftItem, type DraftTemplate, type FieldErrors, t
 
 
 interface TemplateEditorProps {
+  /** View only (Super Admin): every field is shown but locked, and there is no Save bar. */
+  readOnly?: boolean;
   draft: DraftTemplate;
   isNew: boolean;
   dirty: boolean;
@@ -35,7 +37,7 @@ interface TemplateEditorProps {
 
 /** Right column of Admin > Templates (reference .tp-ed: head, sections, sticky action bar). */
 export const TemplateEditor: React.FC<TemplateEditorProps> = ({
-  draft, isNew, dirty, saving, validation, showErrors, serverErrors, usage, errorJump, notice,
+  readOnly = false, draft, isNew, dirty, saving, validation, showErrors, serverErrors, usage, errorJump, notice,
   onBasicChange, onScan, onPartNoBlur, onSave,
   onAddItem, onLoadStandard, onItemChange, onItemKind, onItemMove, onItemDuplicate, onItemDelete,
 }) => {
@@ -51,7 +53,9 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         <div>
           <h2>{draft.document_title.trim() || (isNew ? 'New template' : draft.sheet_id)}</h2>
           <p className="sub">
-            {isNew ? <span className="pill info sm">New</span> : <span className="pill ok sm">Saved</span>}
+            {readOnly
+              ? <span className="pill neutral sm">View only</span>
+              : isNew ? <span className="pill info sm">New</span> : <span className="pill ok sm">Saved</span>}
             {dirty && <span className="pill warn sm">Unsaved changes</span>}
             <span className="mono">{draft.sheet_id || 'Sheet ID not set'}</span>
           </p>
@@ -64,16 +68,26 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
           <span>
             Used by {usage.total} batch{usage.total === 1 ? '' : 'es'}
             {usage.inspected > 0 && <> ({usage.inspected} with inspection data)</>}.
-            {' '}Values already recorded are kept when you save. A row that has recorded values can't be deleted, and its input type, role and recorded samples can't be changed.
+            {!readOnly && <>{' '}Values already recorded are kept when you save. A row that has recorded values can't be deleted, and its input type, role and recorded samples can't be changed.</>}
           </span>
         </div>
       )}
 
-      <div className="tp-edit-hint">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4ZM13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
-        Every box on this page is editable. Tap a box to change it, then save.
-      </div>
+      {readOnly ? (
+        <div className="tp-edit-hint">
+          <Info className="w-4 h-4" style={{ flex: 'none' }} />
+          View only. Templates are created and changed by an Admin.
+        </div>
+      ) : (
+        <div className="tp-edit-hint">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4ZM13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+          Every box on this page is editable. Tap a box to change it, then save.
+        </div>
+      )}
 
+      {/* View only: a disabled fieldset locks every input, select and button inside it at once.
+          display: contents keeps the page layout exactly as in edit mode. */}
+      <fieldset disabled={readOnly} className={readOnly ? 'tp-ro' : undefined} style={{ display: 'contents' }}>
       <BasicInfoTab
         draft={draft}
         errors={showErrors ? validation.basic : {}}
@@ -100,10 +114,12 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
         />
       ))}
       <RulesTab draft={draft} errors={showErrors ? { ...validation.basic, ...serverErrors } : serverErrors} onChange={onBasicChange} />
+      </fieldset>
 
       <div className="grow" />
 
-      {/* Sticky action bar: save without scrolling back to the top. */}
+      {/* Sticky action bar: save without scrolling back to the top. Not shown in view-only mode. */}
+      {!readOnly && (
       <div className="actionbar no-print">
         <span className="hint">
           {isNew
@@ -116,6 +132,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
           {saving ? 'Saving...' : isNew ? 'Create template' : 'Save changes'}
         </button>
       </div>
+      )}
     </div>
   );
 };

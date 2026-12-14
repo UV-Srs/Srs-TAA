@@ -6,11 +6,16 @@ import { CheckCircle2, AlertCircle, X, Pencil, Trash2, Download, Plus } from 'lu
 import type { Lot, Workspace } from '../supervisor/data/types';
 import { doneN, stats } from '../supervisor/logic/rules';
 import { Pager, usePagination } from '../components/Pager';
+import { isSuperAdmin } from '../lib/roles';
 
 /**
  * Admin Team page, as the reference design's admTeam(): Operators and Supervisors tables with
  * all-time numbers from the live lot data (/api/supervisor/workspace, read-only), the add / edit
  * form, inline delete confirmation, and the team Excel (CSV) download.
+ *
+ * Only the Super Admin (canManage) can add, edit, activate / deactivate or delete team members,
+ * including Admins. An Admin sees the same page read-only: the whole team and its numbers, no actions.
+ * The Super Admin's own account is not listed here and can't be changed from the app.
  */
 
 const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
@@ -18,7 +23,12 @@ const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts
 interface OpNums { lots: number; items: number; bad: number; rate: number; cur: Lot | undefined }
 interface SupNums { lots: number; ap: number; oh: number; rj: number; oos: number; cur: Lot | undefined }
 
-export const AdminUserManagement: React.FC = () => {
+interface AdminUserManagementProps {
+  /** True for the Super Admin: add / edit / delete team members. False: view only. */
+  canManage: boolean;
+}
+
+export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canManage }) => {
   const [users, setUsers] = useState<User[]>([]);
   const [ws, setWs] = useState<Workspace | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -59,6 +69,7 @@ export const AdminUserManagement: React.FC = () => {
   };
 
   const handleOpenAdd = () => {
+    if (!canManage) return;
     setEditingUserId(null);
     setFullName('');
     setEmpId('');
@@ -71,6 +82,7 @@ export const AdminUserManagement: React.FC = () => {
   };
 
   const handleOpenEdit = (u: User) => {
+    if (!canManage || isSuperAdmin(u.role)) return;
     setEditingUserId(u.user_id);
     setFullName(u.full_name);
     setEmpId(u.username);
@@ -154,7 +166,9 @@ export const AdminUserManagement: React.FC = () => {
   // Split users by role
   const operators = useMemo(() => users.filter((u) => u.role === 'operator'), [users]);
   const supervisors = useMemo(() => users.filter((u) => u.role === 'supervisor'), [users]);
+  // Admins only: the Super Admin's own account is not listed on the Team page.
   const admins = useMemo(() => users.filter((u) => u.role === 'admin'), [users]);
+  const colCount = canManage ? 8 : 7;
   const opPg = usePagination(operators);
   const supPg = usePagination(supervisors);
   const admPg = usePagination(admins);
@@ -211,7 +225,22 @@ export const AdminUserManagement: React.FC = () => {
   };
 
   // Status + actions cells, with the inline delete confirmation (reference admTeam acts()).
-  const renderActs = (u: User, opts?: { lastAdmin?: boolean }) => {
+  // View only (Admin): just the status. The Super Admin's own row never gets actions.
+  const renderActs = (u: User) => {
+    const status = (
+      <td data-label="Status">
+        <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
+      </td>
+    );
+    if (!canManage) return status;
+    if (isSuperAdmin(u.role)) {
+      return (
+        <>
+          {status}
+          <td className="acts"><span className="sub">-</span></td>
+        </>
+      );
+    }
     if (deletingUserId === u.user_id) {
       return (
         <td className="acts" colSpan={2}>
@@ -223,9 +252,7 @@ export const AdminUserManagement: React.FC = () => {
     }
     return (
       <>
-        <td data-label="Status">
-          <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
-        </td>
+        {status}
         <td className="acts">
           <button type="button" className="ibtn" onClick={() => handleOpenEdit(u)} title="Edit" aria-label={`Edit ${u.full_name}`}>
             <Pencil className="w-4 h-4" />
@@ -234,8 +261,7 @@ export const AdminUserManagement: React.FC = () => {
             type="button"
             className="ibtn del"
             onClick={() => setDeletingUserId(u.user_id)}
-            disabled={opts?.lastAdmin}
-            title={opts?.lastAdmin ? 'At least one admin must remain' : 'Delete'}
+            title="Delete"
             aria-label={`Delete ${u.full_name}`}
           >
             <Trash2 className="w-4 h-4" />
@@ -275,14 +301,14 @@ export const AdminUserManagement: React.FC = () => {
         <h2>Team</h2>
         <div className="rowbtns">
           <button type="button" className="btn" onClick={handleDownloadExcel}><Download className="w-4 h-4" /> Download Excel</button>
-          {!isFormOpen && (
+          {canManage && !isFormOpen && (
             <button type="button" className="btn primary" onClick={handleOpenAdd}><Plus className="w-4 h-4" /> Add User</button>
           )}
         </div>
       </div>
 
       {/* Add / edit form (reference .sv-card.uform with .ugrid) */}
-      {isFormOpen && (
+      {canManage && isFormOpen && (
         <form className="sv-card uform" onSubmit={handleSaveUser}>
           <div className="ugrid">
             <label>
@@ -360,12 +386,12 @@ export const AdminUserManagement: React.FC = () => {
               <th className="n">Bad rate</th>
               <th>Now</th>
               <th>Status</th>
-              <th className="acts">Action</th>
+              {canManage && <th className="acts">Action</th>}
             </tr>
           </thead>
           <tbody>
             {operators.length === 0 ? (
-              <tr><td colSpan={8} className="sub">No operators yet.</td></tr>
+              <tr><td colSpan={colCount} className="sub">No operators yet.</td></tr>
             ) : (
               opPg.pageItems.map((u) => {
                 const r = nums.op[u.user_id];
@@ -400,12 +426,12 @@ export const AdminUserManagement: React.FC = () => {
               <th className="n">Out of spec</th>
               <th>Now</th>
               <th>Status</th>
-              <th className="acts">Action</th>
+              {canManage && <th className="acts">Action</th>}
             </tr>
           </thead>
           <tbody>
             {supervisors.length === 0 ? (
-              <tr><td colSpan={8} className="sub">No supervisors yet.</td></tr>
+              <tr><td colSpan={colCount} className="sub">No supervisors yet.</td></tr>
             ) : (
               supPg.pageItems.map((u) => {
                 const r = nums.sup[u.user_id];
@@ -427,7 +453,7 @@ export const AdminUserManagement: React.FC = () => {
         <Pager page={supPg.page} pages={supPg.pages} total={supPg.total} from={supPg.from} to={supPg.to} onPage={supPg.setPage} />
       </div>
 
-      {/* Admins: listed for reference only; admin accounts cannot be edited or deleted here */}
+      {/* Admins. The Super Admin can edit or delete them; an Admin sees them read-only. */}
       <div className="sv-label">Admins</div>
       <div className="sv-card flush">
         <table className="vt sv-table ctable">
@@ -435,23 +461,29 @@ export const AdminUserManagement: React.FC = () => {
             <tr>
               <th>Name</th>
               <th>Status</th>
+              {canManage && <th className="acts">Action</th>}
             </tr>
           </thead>
           <tbody>
-            {admPg.pageItems.map((u) => (
-              <tr key={u.user_id}>
-                {personCell(u)}
-                <td data-label="Status">
-                  <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
-                </td>
-              </tr>
-            ))}
+            {admins.length === 0 ? (
+              <tr><td colSpan={canManage ? 3 : 2} className="sub">No admins yet.</td></tr>
+            ) : (
+              admPg.pageItems.map((u) => (
+                <tr key={u.user_id}>
+                  {personCell(u)}
+                  {renderActs(u)}
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
         <Pager page={admPg.page} pages={admPg.pages} total={admPg.total} from={admPg.from} to={admPg.to} onPage={admPg.setPage} />
       </div>
 
-      <p className="sub foot">All-time numbers. Only active users can sign in.</p>
+      <p className="sub foot">
+        All-time numbers. Only active users can sign in.
+        {!canManage && ' View only: team members are added and changed by the Super Admin.'}
+      </p>
     </div>
   );
 };

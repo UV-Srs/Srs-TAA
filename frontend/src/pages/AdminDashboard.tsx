@@ -8,6 +8,7 @@ import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
 import { Plus, ExternalLink, AlertCircle, Download } from 'lucide-react';
 import { CameraScanModal } from '../supervisor/components/CameraScanModal';
+import { isLotMissingError, lotNotCreatedMessage } from '../lib/roles';
 import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
 import { doneN, itemById, lotTs, spotsOf, stats } from '../supervisor/logic/rules';
@@ -30,8 +31,9 @@ interface AdminDashboardProps {
   onBatchResolved: (batchId: number) => void;
   /** Scan card: a template QR / barcode was scanned. */
   onTemplateResolved: (sheetId: string) => void;
-  /** Scan card: the code isn't registered yet, offer to create a batch for it. */
-  onUnregistered: (code: string) => void;
+  /** Scan card: the code isn't registered yet, offer to create a batch for it. Not given for the
+   *  Super Admin, who views lots but does not create them (no New Lot button either). */
+  onUnregistered?: (code: string) => void;
   /** "View all ›" on the operators / supervisors cards. */
   onOpenTeam: () => void;
 }
@@ -259,7 +261,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setScanErr(`Nothing found for “${code}”.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      // Super Admin (no onUnregistered): a code with no lot just says so; they don't create lots.
+      if (!onUnregistered && isLotMissingError(err)) { setScanErr(lotNotCreatedMessage(code)); return; }
       if (msg.includes('NOT_REGISTERED') || msg.includes("isn't registered") || msg.includes('404')) {
+        if (!onUnregistered) { setScanErr(lotNotCreatedMessage(code)); return; }
         setScanText('');
         onUnregistered(code);
         return;
@@ -705,6 +710,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <section className="dz-card dz-lots">
         <div className="dz-h">
           <h3>Lots <span className="dz-count">{allLots.length} total</span></h3>
+          {onUnregistered && (
           <button
             type="button"
             onClick={() => {
@@ -718,6 +724,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Plus className="w-4 h-4" />
             New Lot
           </button>
+          )}
         </div>
         <div className="sv-tools">
           <input
