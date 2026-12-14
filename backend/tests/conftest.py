@@ -65,7 +65,8 @@ def client():
 
     db = SessionLocal()
     try:
-        for username, password, full_name, role in (("yuvraj", "uv@123", "Yuvraj Singh", "admin"),
+        for username, password, full_name, role in (("superadmin", "super@123", "Super Admin", "super_admin"),
+                                                    ("yuvraj", "uv@123", "Yuvraj Singh", "admin"),
                                                     ("rohit sharma", "rohit@123", "Rohit Sharma", "supervisor"),
                                                     ("santosh", "santosh@123", "Santosh", "operator")):
             if not db.query(User).filter(User.username == username).first():
@@ -83,6 +84,11 @@ def _login(client, username, password):
     r = client.post("/api/auth/login", json={"username": username, "password": password})
     assert r.status_code == 200, r.text
     return {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+@pytest.fixture(scope="session")
+def super_admin(client):
+    return _login(client, "superadmin", "super@123")
 
 
 @pytest.fixture(scope="session")

@@ -106,9 +106,12 @@ def check_overdue_holds(db: Session):
         db.commit()
 
 def _visible(user: User):
-    """Notifications addressed to the user's role or to the user directly."""
+    """Notifications addressed to the user's role or to the user directly.
+
+    The Super Admin also sees everything sent to the admins (same dashboard, same alerts)."""
+    roles = ["admin", "super_admin"] if user.role == "super_admin" else [user.role]
     return or_(
-        InAppNotification.recipient_role == user.role,
+        InAppNotification.recipient_role.in_(roles),
         InAppNotification.recipient_user_id == user.user_id,
     )
 

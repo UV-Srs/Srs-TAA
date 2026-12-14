@@ -1,27 +1,50 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import '../admin/team.css';
+import '../admin/templates.css'; // compact confirmation popup (.cd-modal)
+import { ConfirmDialog } from '../components/templates/ui';
 import { User, UserRole } from '../types';
-import { apiRequest, fetchUsers, createUser, updateUser, deactivateUser, activateUser, deleteUser } from '../api';
+import {
+  createUser, updateUser, deactivateUser, activateUser, deleteUser, fetchTeamPage,
+  type TeamMember, type TeamOperatorStats, type TeamSupervisorStats,
+} from '../api';
 import { CheckCircle2, AlertCircle, X, Pencil, Trash2, Download, Plus } from 'lucide-react';
-import type { Lot, Workspace } from '../supervisor/data/types';
-import { doneN, stats } from '../supervisor/logic/rules';
-import { Pager, usePagination } from '../components/Pager';
+import { Pager, PAGE_SIZE } from '../components/Pager';
+import { useLiveFetch } from '../components/useLiveFetch';
+import { isSuperAdmin } from '../lib/roles';
 
 /**
- * Admin Team page, as the reference design's admTeam(): Operators and Supervisors tables with
- * all-time numbers from the live lot data (/api/supervisor/workspace, read-only), the add / edit
- * form, inline delete confirmation, and the team Excel (CSV) download.
+ * Admin Team page, as the reference design's admTeam(): Operators, Supervisors and Admins tables, each
+ * loaded one page at a time from GET /api/admin/team with each person's all-time numbers (worked out on the
+ * server), the add / edit form, the delete confirmation popup, and the team Excel (CSV) download.
+ *
+ * Only the Super Admin (canManage) can add, edit, activate / deactivate or delete team members,
+ * including Admins. An Admin sees the same page read-only: the whole team and its numbers, no actions.
+ * The Super Admin's own account is not listed here and can't be changed from the app.
  */
 
-const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
+/** Full name: letters and single spaces between words. */
+const NAME_RE = /^\p{L}+(?: \p{L}+)*$/u;
+/** Username and employee ID: letters, numbers, "_" and "-". */
+const CODE_RE = /^[A-Za-z0-9_-]+$/;
 
-interface OpNums { lots: number; items: number; bad: number; rate: number; cur: Lot | undefined }
-interface SupNums { lots: number; ap: number; oh: number; rj: number; oos: number; cur: Lot | undefined }
+const opStats = (u: TeamMember) => u.stats as TeamOperatorStats | null;
+const supStats = (u: TeamMember) => u.stats as TeamSupervisorStats | null;
 
-export const AdminUserManagement: React.FC = () => {
-  const [users, setUsers] = useState<User[]>([]);
-  const [ws, setWs] = useState<Workspace | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+interface AdminUserManagementProps {
+  /** True for the Super Admin: add / edit / delete team members. False: view only. */
+  canManage: boolean;
+}
+
+export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canManage }) => {
+  // One page per table, loaded from the server; reloadKey re-reads all three after a change.
+  const [opPage, setOpPage] = useState(1);
+  const [supPage, setSupPage] = useState(1);
+  const [admPage, setAdmPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const opQ = useLiveFetch(() => fetchTeamPage('operator', opPage, PAGE_SIZE), `op|${opPage}|${reloadKey}`);
+  const supQ = useLiveFetch(() => fetchTeamPage('supervisor', supPage, PAGE_SIZE), `sup|${supPage}|${reloadKey}`);
+  const admQ = useLiveFetch(() => fetchTeamPage('admin', admPage, PAGE_SIZE), `adm|${admPage}|${reloadKey}`);
+  const isLoading = !opQ.data && !supQ.data && !admQ.data && (opQ.loading || supQ.loading || admQ.loading);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   // Add / Edit Form State
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
@@ -35,30 +58,25 @@ export const AdminUserManagement: React.FC = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Inline delete confirmation state (user_id)
-  const [deletingUserId, setDeletingUserId] = useState<number | null>(null);
-
+  // Opening the form (Add or Edit) scrolls up to it and puts the cursor in the first box.
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const [formShowKey, setFormShowKey] = useState(0);
   useEffect(() => {
-    loadUsers();
-  }, []);
+    if (!formShowKey) return;
+    const form = formRef.current;
+    if (!form) return;
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  }, [formShowKey]);
 
-  const loadUsers = async () => {
-    try {
-      setIsLoading(true);
-      const [res, wsp] = await Promise.all([
-        fetchUsers(),
-        apiRequest<Workspace>('/api/supervisor/workspace').catch(() => null),
-      ]);
-      setUsers(res);
-      setWs(wsp);
-    } catch (err: any) {
-      console.error('Failed to load users:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  // Delete confirmation popup: the person being deleted, and whether the delete is running.
+  const [deletingUser, setDeletingUser] = useState<User | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const loadUsers = async () => { setReloadKey((k) => k + 1); };
 
   const handleOpenAdd = () => {
+    if (!canManage) return;
     setEditingUserId(null);
     setFullName('');
     setEmpId('');
@@ -68,9 +86,11 @@ export const AdminUserManagement: React.FC = () => {
     setIsActive(true);
     setFormError(null);
     setIsFormOpen(true);
+    setFormShowKey((k) => k + 1);
   };
 
   const handleOpenEdit = (u: User) => {
+    if (!canManage || isSuperAdmin(u.role)) return;
     setEditingUserId(u.user_id);
     setFullName(u.full_name);
     setEmpId(u.username);
@@ -80,6 +100,7 @@ export const AdminUserManagement: React.FC = () => {
     setIsActive(u.is_active);
     setFormError(null);
     setIsFormOpen(true);
+    setFormShowKey((k) => k + 1);
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -88,14 +109,35 @@ export const AdminUserManagement: React.FC = () => {
       setFormError('Enter the full name.');
       return;
     }
+    // empId holds the Username box.
     if (!empId.trim()) {
-      setFormError('Enter the employee ID.');
+      setFormError('Enter the username.');
       return;
     }
 
     const cleanUsername = empId.trim().toLowerCase();
+    const cleanName = fullName.trim().replace(/\s+/g, ' ');
+    const cleanEmpNo = employeeId.trim();
 
-    const exists = users.some((u) => u.user_id !== editingUserId && u.username.toLowerCase() === cleanUsername);
+    // Allowed characters. When editing, only changed values are checked, so older accounts
+    // (e.g. a name with a ".") can still be edited. The server checks the same rules.
+    const original = editingUserId ? [...operators, ...supervisors, ...admins].find((u) => u.user_id === editingUserId) : undefined;
+    const changed = (now: string, before?: string | null) => !original || now.toLowerCase() !== (before || '').toLowerCase();
+    if (changed(cleanName, original?.full_name) && !NAME_RE.test(cleanName)) {
+      setFormError('Full name can only contain letters and spaces.');
+      return;
+    }
+    if (cleanEmpNo && changed(cleanEmpNo, original?.employee_id) && !CODE_RE.test(cleanEmpNo)) {
+      setFormError('Employee ID can only contain letters, numbers, "_" and "-".');
+      return;
+    }
+    if (changed(cleanUsername, original?.username) && !CODE_RE.test(cleanUsername)) {
+      setFormError('Username can only contain letters, numbers, "_" and "-".');
+      return;
+    }
+
+    // Quick check against the rows on screen; the server refuses a duplicate username anyway.
+    const exists = [...operators, ...supervisors, ...admins].some((u) => u.user_id !== editingUserId && u.username.toLowerCase() === cleanUsername);
     if (exists) {
       setFormError(`Username "${cleanUsername}" is already taken.`);
       return;
@@ -114,7 +156,7 @@ export const AdminUserManagement: React.FC = () => {
           role: role,
         });
         // Toggle active status if changed
-        const existing = users.find((u) => u.user_id === editingUserId);
+        const existing = [...operators, ...supervisors, ...admins].find((u) => u.user_id === editingUserId);
         if (existing && existing.is_active !== isActive) {
           if (isActive) await activateUser(editingUserId);
           else await deactivateUser(editingUserId);
@@ -140,65 +182,54 @@ export const AdminUserManagement: React.FC = () => {
     }
   };
 
+  const closeDelete = useCallback(() => setDeletingUser(null), []);
+
   const handleConfirmDelete = async (u: User) => {
     try {
+      setIsDeleting(true);
       await deleteUser(u.user_id);
-      setDeletingUserId(null);
+      setDeletingUser(null);
       setStatusMsg({ type: 'info', text: `${u.full_name} deleted.` });
       await loadUsers();
     } catch (err: any) {
+      setDeletingUser(null);
       setStatusMsg({ type: 'error', text: err.message || 'Failed to delete user.' });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
-  // Split users by role
-  const operators = useMemo(() => users.filter((u) => u.role === 'operator'), [users]);
-  const supervisors = useMemo(() => users.filter((u) => u.role === 'supervisor'), [users]);
-  const admins = useMemo(() => users.filter((u) => u.role === 'admin'), [users]);
-  const opPg = usePagination(operators);
-  const supPg = usePagination(supervisors);
-  const admPg = usePagination(admins);
-
-  /* All-time numbers per person (reference teamNums(true)), keyed by user id. */
-  const nums = useMemo(() => {
-    const lots = ws?.lots ?? [];
-    const insp = lots.filter((l) => l.op);
-    const rev = lots.filter((l) => l.sup && (l.status === 'completed' || l.status === 'onhold'));
-    const ng = (l: Lot) => l.parts.filter(isBadPart).length;
-    const dec = (ls: Lot[], v: string) => ls.reduce((a, l) => a + l.parts.filter((p) => isBadPart(p) && p.disp === v).length, 0);
-    const op: Record<number, OpNums> = {};
-    const sup: Record<number, SupNums> = {};
-    users.forEach((u) => {
-      if (u.role === 'operator') {
-        const ls = insp.filter((l) => l.op?.by?.id === u.user_id);
-        const items = ls.reduce((a, l) => a + l.qty, 0);
-        const bad = ls.reduce((a, l) => a + ng(l), 0);
-        op[u.user_id] = {
-          lots: ls.length, items, bad, rate: items ? (bad / items) * 100 : 0,
-          cur: lots.find((l) => l.status === 'operator' && l.opBy?.id === u.user_id),
-        };
-      } else if (u.role === 'supervisor') {
-        const ls = rev.filter((l) => l.sup?.by?.id === u.user_id);
-        sup[u.user_id] = {
-          lots: ls.length, ap: dec(ls, 'Approved'), oh: dec(ls, 'On hold'), rj: dec(ls, 'Rejected'),
-          oos: ws ? ls.reduce((a, l) => a + stats(ws, l).bad.length, 0) : 0,
-          cur: lots.find((l) => l.lockBy?.id === u.user_id && (l.status === 'supervisor' || l.status === 'onhold')),
-        };
-      }
-    });
-    return { op, sup };
-  }, [ws, users]);
+  // The page of each table (the Super Admin's own account is not listed on the Team page).
+  const operators = opQ.data?.items ?? [];
+  const supervisors = supQ.data?.items ?? [];
+  const admins = admQ.data?.items ?? [];
+  const colCount = canManage ? 8 : 7;
+  const pagerOf = (data: { total: number } | null, page: number, onPage: (p: number) => void) => {
+    const total = data?.total ?? 0;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const cur = Math.min(page, pages);
+    return { page: cur, pages, total, from: total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1, to: Math.min(total, cur * PAGE_SIZE), onPage };
+  };
+  const opPg = pagerOf(opQ.data, opPage, setOpPage);
+  const supPg = pagerOf(supQ.data, supPage, setSupPage);
+  const admPg = pagerOf(admQ.data, admPage, setAdmPage);
 
   // Download Excel (CSV), reference admTeamCsv
-  const handleDownloadExcel = () => {
+  const handleDownloadExcel = async () => {
+    // The whole team (not just the pages on screen), with the same numbers.
+    const [allOps, allSups] = await Promise.all([
+      fetchTeamPage('operator', 1, 1000).catch(() => null),
+      fetchTeamPage('supervisor', 1, 1000).catch(() => null),
+    ]);
+    if (!allOps || !allSups) { setStatusMsg({ type: 'error', text: 'Could not download the team. Please try again.' }); return; }
     const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
-    operators.forEach((u) => {
-      const r = nums.op[u.user_id];
+    allOps.items.forEach((u) => {
+      const r = opStats(u);
       rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
     });
-    supervisors.forEach((u) => {
-      const r = nums.sup[u.user_id];
-      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.ap ?? 0, r?.oh ?? 0, r?.rj ?? 0, r?.oos ?? 0]);
+    allSups.items.forEach((u) => {
+      const r = supStats(u);
+      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.approved ?? 0, r?.on_hold ?? 0, r?.rejected ?? 0, r?.out_of_spec ?? 0]);
     });
     const csvContent = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -210,22 +241,26 @@ export const AdminUserManagement: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  // Status + actions cells, with the inline delete confirmation (reference admTeam acts()).
-  const renderActs = (u: User, opts?: { lastAdmin?: boolean }) => {
-    if (deletingUserId === u.user_id) {
+  // Status + actions cells (reference admTeam acts()). Delete opens a confirmation popup.
+  // View only (Admin): just the status. The Super Admin's own row never gets actions.
+  const renderActs = (u: User) => {
+    const status = (
+      <td data-label="Status">
+        <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
+      </td>
+    );
+    if (!canManage) return status;
+    if (isSuperAdmin(u.role)) {
       return (
-        <td className="acts" colSpan={2}>
-          <span className="sub">Delete {u.full_name}?</span>{' '}
-          <button type="button" className="btn" onClick={() => setDeletingUserId(null)}>Cancel</button>
-          <button type="button" className="btn danger" onClick={() => handleConfirmDelete(u)}>Delete</button>
-        </td>
+        <>
+          {status}
+          <td className="acts"><span className="sub">-</span></td>
+        </>
       );
     }
     return (
       <>
-        <td data-label="Status">
-          <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
-        </td>
+        {status}
         <td className="acts">
           <button type="button" className="ibtn" onClick={() => handleOpenEdit(u)} title="Edit" aria-label={`Edit ${u.full_name}`}>
             <Pencil className="w-4 h-4" />
@@ -233,9 +268,8 @@ export const AdminUserManagement: React.FC = () => {
           <button
             type="button"
             className="ibtn del"
-            onClick={() => setDeletingUserId(u.user_id)}
-            disabled={opts?.lastAdmin}
-            title={opts?.lastAdmin ? 'At least one admin must remain' : 'Delete'}
+            onClick={() => setDeletingUser(u)}
+            title="Delete"
             aria-label={`Delete ${u.full_name}`}
           >
             <Trash2 className="w-4 h-4" />
@@ -257,6 +291,127 @@ export const AdminUserManagement: React.FC = () => {
     </td>
   );
 
+  // Team sections. The Super Admin sees Admins, Supervisors, Operators; the Admin sees Operators,
+  // Supervisors, Admins.
+  const operatorsSection = (
+    <>
+          {/* Operators */}
+          <div className="sv-label">Operators</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="n">Lots</th>
+                  <th className="n">Part items</th>
+                  <th className="n">Bad</th>
+                  <th className="n">Bad rate</th>
+                  <th>Now</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {operators.length === 0 ? (
+                  <tr><td colSpan={colCount} className="sub">No operators yet.</td></tr>
+                ) : (
+                  operators.map((u) => {
+                    const r = opStats(u);
+                    return (
+                      <tr key={u.user_id}>
+                        {personCell(u)}
+                        <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                        <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
+                        <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
+                        <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
+                        <td data-label="Now">{r?.current ? <span className="pill info sm">Inspecting {r.current.done}/{r.current.qty}</span> : <span className="sub">Idle</span>}</td>
+                        {renderActs(u)}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+            <Pager {...opPg} />
+          </div>
+    </>
+  );
+
+  const supervisorsSection = (
+    <>
+          {/* Supervisors */}
+          <div className="sv-label">Supervisors</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th className="n">Lots</th>
+                  <th className="n">Approved</th>
+                  <th className="n">Rejected</th>
+                  <th className="n">Out of spec</th>
+                  <th>Now</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {supervisors.length === 0 ? (
+                  <tr><td colSpan={colCount} className="sub">No supervisors yet.</td></tr>
+                ) : (
+                  supervisors.map((u) => {
+                    const r = supStats(u);
+                    return (
+                      <tr key={u.user_id}>
+                        {personCell(u)}
+                        <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
+                        <td className="n" data-label="Approved">{r?.approved ?? 0}</td>
+                        <td className="n" data-label="Rejected">{r?.rejected ?? 0}</td>
+                        <td className="n" data-label="Out of spec">{r?.out_of_spec ?? 0}</td>
+                        <td data-label="Now">{r?.reviewing ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
+                        {renderActs(u)}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+            <Pager {...supPg} />
+          </div>
+    </>
+  );
+
+  const adminsSection = (
+    <>
+          {/* Admins. The Super Admin can edit or delete them; an Admin sees them read-only. */}
+          <div className="sv-label">Admins</div>
+          <div className="sv-card flush">
+            <table className="vt sv-table ctable">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Status</th>
+                  {canManage && <th className="acts">Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {admins.length === 0 ? (
+                  <tr><td colSpan={canManage ? 3 : 2} className="sub">No admins yet.</td></tr>
+                ) : (
+                  admins.map((u) => (
+                    <tr key={u.user_id}>
+                      {personCell(u)}
+                      {renderActs(u)}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <Pager {...admPg} />
+          </div>
+    </>
+  );
+
   if (isLoading) {
     return (
       <div className="sv-page team-page">
@@ -275,15 +430,15 @@ export const AdminUserManagement: React.FC = () => {
         <h2>Team</h2>
         <div className="rowbtns">
           <button type="button" className="btn" onClick={handleDownloadExcel}><Download className="w-4 h-4" /> Download Excel</button>
-          {!isFormOpen && (
+          {canManage && !isFormOpen && (
             <button type="button" className="btn primary" onClick={handleOpenAdd}><Plus className="w-4 h-4" /> Add User</button>
           )}
         </div>
       </div>
 
       {/* Add / edit form (reference .sv-card.uform with .ugrid) */}
-      {isFormOpen && (
-        <form className="sv-card uform" onSubmit={handleSaveUser}>
+      {canManage && isFormOpen && (
+        <form ref={formRef} className="sv-card uform" style={{ scrollMarginTop: 96 }} onSubmit={handleSaveUser}>
           <div className="ugrid">
             <label>
               Full name
@@ -329,7 +484,7 @@ export const AdminUserManagement: React.FC = () => {
           <div className="rowbtns">
             <button type="button" className="btn" onClick={() => setIsFormOpen(false)}>Cancel</button>
             <button type="submit" className="btn primary" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Add user'}
+              {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Create'}
             </button>
           </div>
         </form>
@@ -347,111 +502,31 @@ export const AdminUserManagement: React.FC = () => {
         </div>
       )}
 
-      {/* Operators */}
-      <div className="sv-label">Operators</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th className="n">Lots</th>
-              <th className="n">Part items</th>
-              <th className="n">Bad</th>
-              <th className="n">Bad rate</th>
-              <th>Now</th>
-              <th>Status</th>
-              <th className="acts">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {operators.length === 0 ? (
-              <tr><td colSpan={8} className="sub">No operators yet.</td></tr>
-            ) : (
-              opPg.pageItems.map((u) => {
-                const r = nums.op[u.user_id];
-                return (
-                  <tr key={u.user_id}>
-                    {personCell(u)}
-                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
-                    <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
-                    <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
-                    <td className="n" data-label="Bad rate">{(r?.rate ?? 0).toFixed(2)}%</td>
-                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Inspecting {doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
-                    {renderActs(u)}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-        <Pager page={opPg.page} pages={opPg.pages} total={opPg.total} from={opPg.from} to={opPg.to} onPage={opPg.setPage} />
-      </div>
+      {canManage ? (
+        <>{adminsSection}{supervisorsSection}{operatorsSection}</>
+      ) : (
+        <>{operatorsSection}{supervisorsSection}{adminsSection}</>
+      )}
 
-      {/* Supervisors */}
-      <div className="sv-label">Supervisors</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th className="n">Lots</th>
-              <th className="n">Approved</th>
-              <th className="n">Rejected</th>
-              <th className="n">Out of spec</th>
-              <th>Now</th>
-              <th>Status</th>
-              <th className="acts">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {supervisors.length === 0 ? (
-              <tr><td colSpan={8} className="sub">No supervisors yet.</td></tr>
-            ) : (
-              supPg.pageItems.map((u) => {
-                const r = nums.sup[u.user_id];
-                return (
-                  <tr key={u.user_id}>
-                    {personCell(u)}
-                    <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
-                    <td className="n" data-label="Approved">{r?.ap ?? 0}</td>
-                    <td className="n" data-label="Rejected">{r?.rj ?? 0}</td>
-                    <td className="n" data-label="Out of spec">{r?.oos ?? 0}</td>
-                    <td data-label="Now">{r?.cur ? <span className="pill info sm">Reviewing</span> : <span className="sub">Idle</span>}</td>
-                    {renderActs(u)}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-        <Pager page={supPg.page} pages={supPg.pages} total={supPg.total} from={supPg.from} to={supPg.to} onPage={supPg.setPage} />
-      </div>
+      <p className="sub foot">
+        All-time numbers. Only active users can sign in.
+        {!canManage && ' View only: team members are added and changed by the Super Admin.'}
+      </p>
 
-      {/* Admins: listed for reference only; admin accounts cannot be edited or deleted here */}
-      <div className="sv-label">Admins</div>
-      <div className="sv-card flush">
-        <table className="vt sv-table ctable">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {admPg.pageItems.map((u) => (
-              <tr key={u.user_id}>
-                {personCell(u)}
-                <td data-label="Status">
-                  <span className={`pill ${u.is_active ? 'ok' : 'neutral'}`}>{u.is_active ? 'Active' : 'Inactive'}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Pager page={admPg.page} pages={admPg.pages} total={admPg.total} from={admPg.from} to={admPg.to} onPage={admPg.setPage} />
-      </div>
-
-      <p className="sub foot">All-time numbers. Only active users can sign in.</p>
+      {/* Delete confirmation popup */}
+      {deletingUser && (
+        <ConfirmDialog
+          title={`Delete ${deletingUser.full_name}?`}
+          confirmLabel="Delete"
+          danger
+          busy={isDeleting}
+          onConfirm={() => handleConfirmDelete(deletingUser)}
+          onCancel={closeDelete}
+        >
+          <b>{deletingUser.full_name}</b> ({deletingUser.employee_id || deletingUser.username}) will be removed from the team
+          and won't be able to sign in. This can't be undone.
+        </ConfirmDialog>
+      )}
     </div>
   );
 };

@@ -1,33 +1,27 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { clearanceLabel } from '../lib/terms';
 import { ChevronRight, Search } from 'lucide-react';
 import { InspectionBatch, User } from '../types';
+import { fetchMyLots } from '../api';
+import { useLiveFetch } from '../components/useLiveFetch';
 import { UniversalScanBar } from '../components/UniversalScanBar';
-import { Pager, usePagination } from '../components/Pager';
+import { Pager, PAGE_SIZE } from '../components/Pager';
 import { todayLabel } from '../lib/time';
 
 interface OperatorHomeProps {
   currentUser: User;
-  batches: InspectionBatch[];
+  /** Changes when the app knows lots changed (after opening / submitting): reloads the list. */
+  refreshKey?: number;
   onOpenBatch: (batchId: number) => void;
   onTemplateResolved: (sheetId: string) => void;
   /** Phones only: switch to "phone as scanner for a desktop" mode. */
   onUsePhoneAsScanner?: () => void;
 }
 
-const WAITING_STATUSES = ['CREATED_PENDING_OPERATOR', 'OPERATOR_IN_PROGRESS', 'pending', 'op_progress'];
 
 // Number of items the operator marked bad (computed by the server from the saved results)
 const badCount = (b: InspectionBatch) => b.bad_item_count ?? 0;
 
-const IST = 'Asia/Kolkata';
-const isToday = (iso?: string | null) => {
-  if (!iso) return false;
-  const utc = iso.endsWith('Z') ? iso : iso + 'Z';
-  const dStr = new Date(utc).toLocaleDateString('en-CA', { timeZone: IST });
-  const nowStr = new Date().toLocaleDateString('en-CA', { timeZone: IST });
-  return dStr === nowStr;
-};
 
 const statusPill = (b: InspectionBatch): { label: string; cls: string } => {
   switch (b.status) {
@@ -66,39 +60,23 @@ const clearanceText = (b: InspectionBatch): string => {
   }
 };
 
-export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches, onOpenBatch, onTemplateResolved, onUsePhoneAsScanner }) => {
+export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, refreshKey = 0, onOpenBatch, onTemplateResolved, onUsePhoneAsScanner }) => {
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  // Search is sent 300 ms after typing stops; a new search starts on page 1.
+  const [q, setQ] = useState('');
+  useEffect(() => { const t = window.setTimeout(() => setQ(query), 300); return () => window.clearTimeout(t); }, [query]);
+  useEffect(() => { setPage(1); }, [q]);
 
-  // Only lots this operator scanned (prepared_by is set when they scan or submit a lot).
-  // Lots still in progress come first so unfinished work is at the top.
-  const myLots = useMemo(() => {
-    const relevant = batches.filter((b) => b.prepared_by === currentUser.user_id);
-    const ts = (b: InspectionBatch) => new Date(b.updated_at || b.created_at || 0).getTime();
-    return relevant.sort((a, b) => {
-      const aw = WAITING_STATUSES.includes(a.status) ? 0 : 1;
-      const bw = WAITING_STATUSES.includes(b.status) ? 0 : 1;
-      return aw - bw || ts(b) - ts(a);
-    });
-  }, [batches, currentUser.user_id]);
-
-  const today = useMemo(() => {
-    const done = myLots.filter((b) => isToday(b.operator_submitted_at));
-    return {
-      lots: done.length,
-      items: done.reduce((sum, b) => sum + (b.lot_quantity || 0), 0),
-      bad: done.reduce((sum, b) => sum + badCount(b), 0),
-      total: myLots.length,
-    };
-  }, [myLots]);
-
-  const filtered = myLots.filter((b) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [b.lot_number, b.product_name, b.template?.part_name, b.line_name]
-      .some((v) => (v || '').toLowerCase().includes(q));
-  });
-  const pg = usePagination(filtered, query);
-  const visible = pg.pageItems;
+  // Only lots this operator scanned, one page at a time from the server (unfinished first, then the most
+  // recently changed). The Today numbers come with it, over all of the operator's lots.
+  const { data } = useLiveFetch(() => fetchMyLots(page, PAGE_SIZE, q), `${currentUser.user_id}|${page}|${q}|${refreshKey}`);
+  const visible: InspectionBatch[] = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => { if (data && page > pages) setPage(pages); }, [data, page, pages]);
+  const cur = Math.min(page, pages);
+  const today = data?.today ?? { lots: 0, items: 0, bad: 0, total: 0 };
 
   const stats = [
     { value: today.lots, label: 'Lots inspected' },
@@ -155,7 +133,9 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
           </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {!data ? (
+          <div className="py-10 text-center text-sm text-slate-500">Loading your lots…</div>
+        ) : visible.length === 0 ? (
           <div className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
             {query ? 'No lots match your search.' : 'No lots yet. Scan a lot barcode to start an inspection.'}
           </div>
@@ -239,7 +219,11 @@ export const OperatorHome: React.FC<OperatorHomeProps> = ({ currentUser, batches
               })}
             </ul>
 
-            <Pager className="mt-2" page={pg.page} pages={pg.pages} total={pg.total} from={pg.from} to={pg.to} onPage={pg.setPage} />
+            <Pager
+              className="mt-2" page={cur} pages={pages} total={total}
+              from={total === 0 ? 0 : (cur - 1) * PAGE_SIZE + 1} to={Math.min(total, cur * PAGE_SIZE)}
+              onPage={setPage}
+            />
           </>
         )}
       </section>

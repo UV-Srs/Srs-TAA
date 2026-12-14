@@ -41,7 +41,10 @@ export function useSupervisorController() {
   const [svOp, setSvOp] = useState('');
   const [supQ, setSupQ] = useState('');
   const [supMsg, setSupMsg] = useState('');
-  const [supId, setSupId] = useState<number | null>(null);
+  const [supId, setSupIdState] = useState<number | null>(null);
+  /** The open lot's id, readable in reload() without re-creating it. */
+  const supIdRef = useRef<number | null>(null);
+  const setSupId = (v: number | null) => { supIdRef.current = v; setSupIdState(v); };
   /** Prototype svSel: the item open in the item card. */
   const [svItem, setSvItemState] = useState<number | null>(null);
   /** Prototype sel / kpOpen / buf: selected dimension tile, keypad open, digits typed. */
@@ -77,10 +80,12 @@ export function useSupervisorController() {
   const setKp = (v: boolean) => { kpRef.current = v; setKpState(v); };
   const setBuf = (v: string) => { bufRef.current = v; setBufState(v); };
 
-  const reload = useCallback(async () => {
+  /** Loads the workspace for the open lot only (users + that lot and its template); none when no lot is open.
+   *  The Dashboard and Lots screens load their own numbers / pages from the server. */
+  const reload = useCallback(async (lotId?: number) => {
     const seq = ++loadSeq.current;
     try {
-      const data = await supervisorService.getWorkspace();
+      const data = await supervisorService.getWorkspace(lotId ?? supIdRef.current ?? 0);
       if (seq === loadSeq.current) {
         setWsBoth(data);
         setLoadError('');
@@ -168,12 +173,13 @@ export function useSupervisorController() {
    * ACT.svopen. Returns the "being reviewed by" message when locked (shown above the Lots list or on
    * the Scan screen), or '' when the lot opened.
    */
-  const svopen = async (lot: Lot): Promise<string> => {
+  const svopen = async (lot: Pick<Lot, 'id' | 'code'>): Promise<string> => {
     const res = await supervisorService.openLot(lot.id);
     if (!res.ok) return res.reason === 'locked' ? reviewedByMsg(lot.code, res.lockBy.name) : res.message;
     setSupMsg('');
-    const fresh = (await reload()) ?? wsRef.current;
-    const l = lotOf(lot.id, fresh) ?? lot;
+    const fresh = (await reload(lot.id)) ?? wsRef.current;
+    const l = lotOf(lot.id, fresh);
+    if (!l) return 'Could not load this lot. Please try again.';
     if (res.view === 'saved') {
       setSupId(lot.id);
       setSvView('saved');
@@ -184,13 +190,12 @@ export function useSupervisorController() {
   };
 
   /** Lots list: open a row (message goes above the list). */
-  const openFromList = async (lot: Lot) => setSupMsg(await svopen(lot));
+  const openFromList = async (lot: Pick<Lot, 'id' | 'code'>) => setSupMsg(await svopen(lot));
 
   /** #supq Enter: exact barcode of a supervisor/onhold/completed lot opens it. */
   const openFromSearch = async () => {
-    const q = supQ.trim().toUpperCase();
-    const lot = wsRef.current?.lots.find((l) => l.code.toUpperCase() === q && SUPERVISOR_STATUSES.includes(l.status));
-    if (lot) {
+    const lot = await supervisorService.findLot(supQ).catch(() => null);
+    if (lot && SUPERVISOR_STATUSES.includes(lot.status)) {
       setSupQ('');
       await openFromList(lot);
     }
@@ -200,8 +205,7 @@ export function useSupervisorController() {
   const scan = async (raw: string): Promise<{ error: string }> => {
     const code = raw.trim().toUpperCase();
     if (!code) return { error: 'Scan a barcode or type its number.' };
-    const fresh = (await reload()) ?? wsRef.current;
-    const lot = fresh?.lots.find((l) => l.code.toUpperCase() === code);
+    const lot = await supervisorService.findLot(code).catch(() => null);
     if (!lot && (await supervisorService.batchNotCreated(raw.trim()))) return { error: 'Batch not created.' };
     if (!lot) return { error: `No lot has barcode “${code}”. Check the label or ask the admin to register it.` };
     if (!SUPERVISOR_STATUSES.includes(lot.status)) {

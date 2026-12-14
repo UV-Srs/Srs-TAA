@@ -1,20 +1,24 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fmtDateIST } from '../lib/time';
 import {
-  apiRequest, fetchProgressDashboard, createBatch, fetchSheets, getExportUrl,
+  createBatch, fetchSheets, getExportUrl, findLotByCode,
+  fetchDashKpis, fetchDashItemsPerDay, fetchDashFailedChecks, fetchDashPipeline, fetchDashDecisions,
+  fetchDashAttention, fetchDashOperators, fetchDashSupervisors, type DashAttentionRow,
   downloadBatchReport, handleReportDownloadClick, resolveQR,
 } from '../api';
 import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
 import { Plus, ExternalLink, AlertCircle, Download } from 'lucide-react';
 import { CameraScanModal } from '../supervisor/components/CameraScanModal';
+import { isLotMissingError, lotNotCreatedMessage } from '../lib/roles';
 import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
-import type { Lot, ProtoStatus, Workspace } from '../supervisor/data/types';
-import { doneN, itemById, lotTs, spotsOf, stats } from '../supervisor/logic/rules';
-import { shortName, waitTxt } from '../supervisor/logic/format';
+import type { ProtoStatus } from '../supervisor/data/types';
+import { waitTxt } from '../supervisor/logic/format';
 import '../admin/dashboard.css';
 import { DateField } from '../admin/DateField';
-import { Pager, usePagination } from '../components/Pager';
+import { Pager, LOTS_PAGE_SIZE, PAGE_SIZE } from '../components/Pager';
+import { useServerLots } from '../components/useServerLots';
+import { useLiveFetch } from '../components/useLiveFetch';
 
 /**
  * Admin dashboard: the reference design's "Team overview" (admDashboard in the LotSure v2 HTML):
@@ -30,43 +34,66 @@ interface AdminDashboardProps {
   onBatchResolved: (batchId: number) => void;
   /** Scan card: a template QR / barcode was scanned. */
   onTemplateResolved: (sheetId: string) => void;
-  /** Scan card: the code isn't registered yet, offer to create a batch for it. */
-  onUnregistered: (code: string) => void;
+  /** Scan card: the code isn't registered yet, offer to create a batch for it. Not given for the
+   *  Super Admin, who views lots but does not create them (no New Lot button either). */
+  onUnregistered?: (code: string) => void;
   /** "View all ›" on the operators / supervisors cards. */
   onOpenTeam: () => void;
+  /** Show the Operators and Supervisors cards (true for the Admin; the Super Admin's dashboard hides them). */
+  showTeamCards?: boolean;
+  /** Rows per page in "Needs attention" (Super Admin: 5; Admin: the usual page size). */
+  attentionPageSize?: number;
 }
 
 type StatusFilter = 'all' | 'registered' | 'operator' | 'supervisor' | 'onhold' | 'completed';
-
-interface LotItem {
-  batch_id: number;
-  lot_number: string;
-  lot_name: string;
-  sheet_id: string;
-  part_no: string;
-  part_name: string;
-  lot_quantity: number;
-  status: string;
-  status_category: StatusFilter;
-  operator_name: string;
-  supervisor_name: string;
-  ng_count: number | null;
-  items_checked: number;
-  rev: number;
-  updated_at?: string;
-  updated_short: string;
-}
 
 /* ---------- reference helpers (admin section of the HTML) ---------- */
 const ST_LBL: Record<ProtoStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
 const ST_CLS: Record<ProtoStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const ms = (iso: string | null | undefined): number | null => {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(t) ? null : t;
+
+/* Period presets for the Super Admin's "View" drop-down. Each one fills the From / To dates, so the
+   whole dashboard (KPIs, charts, needs attention) follows the existing date filter. */
+type PeriodPreset = 'today' | 'this_month' | 'last_month' | 'last_3_months';
+const PERIOD_PRESETS: { id: PeriodPreset; label: string }[] = [
+  { id: 'today', label: 'Today' },
+  { id: 'this_month', label: 'This month' },
+  { id: 'last_month', label: 'Last month' },
+  { id: 'last_3_months', label: 'Last 3 months' },
+];
+/** Same day of the month `n` months back (clamped, e.g. 31 Mar -> 28/29 Feb). */
+function monthsBack(now: Date, n: number): Date {
+  const y = now.getFullYear();
+  const m = now.getMonth() - n;
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(now.getDate(), last));
+}
+function presetRange(p: PeriodPreset, now = new Date()): { from: string; to: string } {
+  switch (p) {
+    // 1st of this month up to today.
+    case 'this_month': return { from: isoDay(new Date(now.getFullYear(), now.getMonth(), 1)), to: isoDay(now) };
+    // Rolling: same date last month up to today (e.g. 14 Nov - 14 Dec).
+    case 'last_month': return { from: isoDay(monthsBack(now, 1)), to: isoDay(now) };
+    case 'last_3_months': return { from: isoDay(monthsBack(now, 3)), to: isoDay(now) };
+    default: return { from: '', to: '' }; // empty dates = today
+  }
+}
+/** yyyy-mm-dd -> "14 Dec 2026" */
+const longDay = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return '';
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${d.getFullYear()}`;
 };
-const dayKey = (t: number) => { const x = new Date(t); return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+/** Text under the title: today's date, or "1 Dec 2026 - 14 Dec 2026" for a range. */
+function periodText(from: string, to: string): string {
+  const today = isoDay(new Date());
+  if (!from && !to) return longDay(today);
+  const f = from || to;
+  const t = to || today;
+  return f === t ? longDay(f) : `${longDay(f)} - ${longDay(t)}`;
+}
 const dLbl = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const niceMax = (v: number) => {
   if (v <= 4) return 4;
@@ -75,7 +102,6 @@ const niceMax = (v: number) => {
   return (n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const isBadPart = (p: Lot['parts'][number]): p is Extract<NonNullable<Lot['parts'][number]>, { r: 'NG' }> => !!p && p.r === 'NG';
 
 interface BarRow { label: string; v: number; tip: string }
 
@@ -115,10 +141,8 @@ const VBars: React.FC<{ rows: BarRow[]; aria: string; empty: string }> = ({ rows
 };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam,
+  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam, showTeamCards = true, attentionPageSize = PAGE_SIZE,
 }) => {
-  const [data, setData] = useState<any>(null);
-  const [ws, setWs] = useState<Workspace | null>(null);
   const [sheets, setSheets] = useState<SheetTemplate[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -127,7 +151,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // shows today. Picking only one end leaves the other side open.
   const [from, setFrom] = useState<string>('');
   const [to, setTo] = useState<string>('');
-  const hasRange = !!(from || to);
+
+  // Super Admin period drop-down: chosen preset, open state and the unsaved custom dates.
+  const [preset, setPreset] = useState<PeriodPreset | 'custom'>('today');
+  const [periodOpen, setPeriodOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState<{ from: string; to: string }>({ from: '', to: '' });
+  const [showCustom, setShowCustom] = useState(false);
+  const periodRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!periodOpen) return;
+    const onDown = (e: MouseEvent) => {
+      // The native date picker isn't in the DOM tree, so only close on clicks outside the menu.
+      if (periodRef.current && !periodRef.current.contains(e.target as Node)) setPeriodOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPeriodOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [periodOpen]);
+  const pickPreset = (p: PeriodPreset) => {
+    const r = presetRange(p);
+    setFrom(r.from);
+    setTo(r.to);
+    setPreset(p);
+    setShowCustom(false);
+    setPeriodOpen(false);
+  };
+  const saveCustom = () => {
+    if (!customDraft.from || !customDraft.to) return;
+    setFrom(customDraft.from);
+    setTo(customDraft.to);
+    setPreset('custom');
+    setPeriodOpen(false);
+  };
+  const presetLabel = preset === 'custom' ? 'Custom dates' : PERIOD_PRESETS.find((p) => p.id === preset)?.label;
 
   // Scan card (reference scanBar)
   const [scanText, setScanText] = useState('');
@@ -158,14 +215,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setIsLoading(true);
         setErrorMsg(null);
       }
-      const [prog, sList, wsp] = await Promise.all([
-        fetchProgressDashboard().catch(() => null),
-        fetchSheets().catch(() => null),
-        apiRequest<Workspace>('/api/supervisor/workspace').catch(() => null),
-      ]);
+      // Templates for the New Lot dialog. Every dashboard section loads its own numbers from
+      // GET /api/dashboard/... and the Lots table its pages from GET /api/lots (hooks below).
+      const sList = await fetchSheets().catch(() => null);
       if (seq !== requestSeq.current) return;
-      if (prog || !silent) setData(prog);
-      if (wsp || !silent) setWs(wsp);
       if (sList) {
         setSheets(sList);
         setSelectedSheetId((cur) => cur || (sList.length > 0 ? sList[0].sheet_id : ''));
@@ -259,7 +312,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setScanErr(`Nothing found for “${code}”.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      // Super Admin (no onUnregistered): a code with no lot just says so; they don't create lots.
+      if (!onUnregistered && isLotMissingError(err)) { setScanErr(lotNotCreatedMessage(code)); return; }
       if (msg.includes('NOT_REGISTERED') || msg.includes("isn't registered") || msg.includes('404')) {
+        if (!onUnregistered) { setScanErr(lotNotCreatedMessage(code)); return; }
         setScanText('');
         onUnregistered(code);
         return;
@@ -270,7 +326,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  /** "Take photo and scan": camera app (or file picker on desktop), decode the photo, then open it. */
+  /** "Upload photo": camera app (or file picker on desktop), decode the photo, then open it. */
   const handlePhoto = async (file: File) => {
     setScanErr('');
     setScanBusy(true);
@@ -297,6 +353,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setIsNewBatchOpen(false);
       setLotNumber('');
       await loadDashboard();
+      void lotsSrv.reload();
       onSelectBatch(newBatch.batch_id);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to create new batch.');
@@ -305,145 +362,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const allLots = useMemo<LotItem[]>(() => {
-    const backendBatches = data?.batches || [];
-    return backendBatches.map((b: any) => {
-      let category: StatusFilter = 'registered';
-      if (['APPROVED', 'REJECTED'].includes(b.status)) category = 'completed';
-      else if (['ON_HOLD', 'hold'].includes(b.status)) category = 'onhold';
-      else if (['OPERATOR_APPROVED', 'OPERATOR_REJECTED', 'SUPERVISOR_IN_PROGRESS'].includes(b.status)) category = 'supervisor';
-      else if (['OPERATOR_IN_PROGRESS', 'op_progress'].includes(b.status)) category = 'operator';
+  // Lots table: one page at a time from the server (newest lot first), filtered and searched there.
+  const lotsSrv = useServerLots(
+    { q: searchQuery, status: selectedStatus === 'all' ? '' : selectedStatus, sort: 'created' },
+    LOTS_PAGE_SIZE,
+  );
 
-      return {
-        batch_id: b.batch_id,
-        lot_number: b.lot_number,
-        lot_name: `Lot ${b.lot_number.slice(-9, -3) || b.batch_id}`,
-        sheet_id: b.sheet_id,
-        part_no: b.part_no || '—',
-        part_name: b.part_name || '—',
-        lot_quantity: b.lot_quantity || 0,
-        status: b.status,
-        status_category: category,
-        operator_name: b.operator_name || '—',
-        supervisor_name: b.supervisor_name || '—',
-        ng_count: typeof b.ng_count === 'number' ? b.ng_count : null,
-        items_checked: typeof b.items_checked === 'number' ? b.items_checked : 0,
-        rev: b.round || 1,
-        updated_at: b.updated_at || b.created_at,
-        updated_short: fmtDateIST(b.updated_at || b.created_at),
-      };
-    });
-  }, [data]);
-
-  const displayedLots = useMemo<LotItem[]>(() => {
-    return allLots.filter((lot) => {
-      if (selectedStatus !== 'all' && lot.status_category !== selectedStatus) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          lot.lot_number.toLowerCase().includes(q) ||
-          lot.lot_name.toLowerCase().includes(q) ||
-          lot.operator_name.toLowerCase().includes(q) ||
-          lot.supervisor_name.toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-      return true;
-    });
-  }, [allLots, selectedStatus, searchQuery]);
-
-  const handleBarcodeSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleBarcodeSearchKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      const exactMatch = allLots.find((l) => l.lot_number.toLowerCase() === searchQuery.trim().toLowerCase());
-      if (exactMatch) onSelectBatch(exactMatch.batch_id);
+      const hit = await findLotByCode(searchQuery).catch(() => null);
+      if (hit) onSelectBatch(hit.id);
     }
   };
 
-  /* ---------- Team overview numbers (reference admDashboard + teamNums) ---------- */
+  /* ---------- Dashboard sections: one server endpoint each (GET /api/dashboard/...) ----------
+     The numbers are worked out on the server (backend/app/dashboard.py, same rules as before); each
+     section loads and refreshes on its own. */
+  const per = { from, to };
+  const pkey = `${from}|${to}`;
+  const kpiQ = useLiveFetch(() => fetchDashKpis(per), pkey);
+  const daysQ = useLiveFetch(() => fetchDashItemsPerDay(per), pkey);
+  const failQ = useLiveFetch(() => fetchDashFailedChecks(per), pkey);
+  const pipeQ = useLiveFetch(() => fetchDashPipeline(), 'pipeline');
+  const decQ = useLiveFetch(() => fetchDashDecisions(per), pkey);
+  const [attPage, setAttPage] = useState(1);
+  const attQ = useLiveFetch(() => fetchDashAttention(attPage, attentionPageSize), `${attPage}|${attentionPageSize}`);
+  // Only the Admin's dashboard shows the Operators and Supervisors cards (2 rows each).
+  const opsQ = useLiveFetch(() => fetchDashOperators(per, 2), pkey, showTeamCards);
+  const supsQ = useLiveFetch(() => fetchDashSupervisors(per, 2), pkey, showTeamCards);
+
+  // Needs attention shrank under the current page (live change): go to the last page that exists.
+  const attTotal = attQ.data?.total ?? 0;
+  const attPages = Math.max(1, Math.ceil(attTotal / attentionPageSize));
+  useEffect(() => { if (attPage > attPages) setAttPage(attPages); }, [attPage, attPages]);
+
   const view = useMemo(() => {
-    const lotsAll = ws?.lots ?? [];
-    const users = ws?.users ?? [];
-    // No dates picked: today only.
-    const today = isoDay(new Date());
-    const fromD = from || (to ? '' : today);
-    const toD = to || (from ? '' : today);
-    const f = fromD ? Date.parse(`${fromD}T00:00:00`) : -Infinity;
-    const t = toD ? Date.parse(`${toD}T23:59:59.999`) : Infinity;
-    const inPeriod = (d: number | null) => d != null && d >= f && d <= t;
-    const opAt = (l: Lot) => ms(l.op?.at);
-    const supAt = (l: Lot) => ms(l.sup?.at);
-    const ngOf = (l: Lot) => l.parts.filter(isBadPart).length;
-    const st = (l: Lot) => (ws ? stats(ws, l) : { bad: [] as unknown[] });
-
-    const lots = lotsAll.filter((l) => l.op && inPeriod(opAt(l)));
-    const items = lots.reduce((a, l) => a + l.qty, 0);
-    const bad = lots.reduce((a, l) => a + ngOf(l), 0);
-    const done = lotsAll.filter((l) => l.status === 'completed' && l.sup && inPeriod(supAt(l)));
-    const wait = lotsAll.filter((l) => l.status === 'supervisor').sort((a, b) => lotTs(a) - lotTs(b));
-    const insp = lotsAll.filter((l) => l.status === 'operator');
-
-    // parts per day (operator submit date), last 10 days with data
-    const byDay: Record<number, { items: number; bad: number; lots: number }> = {};
-    lots.forEach((l) => {
-      const k = dayKey(opAt(l) as number);
-      const o = byDay[k] || (byDay[k] = { items: 0, bad: 0, lots: 0 });
-      o.items += l.qty; o.bad += ngOf(l); o.lots++;
+    const k = kpiQ.data;
+    const dec = decQ.data;
+    const days = daysQ.data ?? [];
+    const itemRows: BarRow[] = days.map((d) => {
+      const t = Date.parse(`${d.day}T00:00:00`);
+      return { label: dLbl(t), v: d.items, tip: `${dLbl(t)}: ${d.items.toLocaleString('en-IN')} part items in ${plural(d.lots, 'lot')}` };
     });
-    const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).slice(-10);
-    const itemRows: BarRow[] = days.map((k) => ({
-      label: dLbl(k), v: byDay[k].items,
-      tip: `${dLbl(k)}: ${byDay[k].items.toLocaleString('en-IN')} part items in ${plural(byDay[k].lots, 'lot')}`,
-    }));
-
-    // pipeline (all lots, right now)
-    const pipe = ([['operator', 'Inspecting', 'p-insp'], ['supervisor', 'With supervisor', 'p-wait'], ['onhold', 'On hold', 'p-cancel'], ['completed', 'Completed', 'p-done']] as const)
-      .map(([k, n, c]) => ({ k, n, c, v: lotsAll.filter((l) => l.status === k).length }));
-    const ptot = pipe.reduce((a, p) => a + p.v, 0) || 1;
-
-    // supervisor decisions on parts the operator marked bad
-    const rev = lotsAll.filter((l) => l.sup && (l.status === 'completed' || l.status === 'onhold') && inPeriod(supAt(l)));
-    const dec = (ls: Lot[], v: string) => ls.reduce((a, l) => a + l.parts.filter((p) => isBadPart(p) && p.disp === v).length, 0);
-    const ap = dec(rev, 'Approved');
-    const rj = dec(rev, 'Rejected');
-    const spots = rev.reduce((a, l) => a + spotsOf(l).length, 0);
-    const spotNg = rev.reduce((a, l) => a + spotsOf(l).filter((k) => l.spot[String(k)]?.r === 'NG').length, 0)
-      + rev.reduce((a, l) => a + Object.values(l.svd || {}).filter((x) => x?.d === 'Rejected').length, 0);
-    const dsum = ap + rj || 1;
-
-    // most failed checks (operator findings in the period)
-    const fc: Record<string, number> = {};
-    lots.forEach((l) => l.parts.forEach((p) => { if (isBadPart(p)) p.ng.forEach((n) => { fc[n.id] = (fc[n.id] || 0) + 1; }); }));
-    const top = Object.entries(fc).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const fmx = top.length ? top[0][1] : 1;
-    const checkName = (id: string) => (ws ? itemById(ws, id)?.t : undefined) || id;
-
-    // needs attention
-    const att: { l: Lot; iss: string; cls: string; d: string }[] = [];
-    wait.forEach((l) => { if (Date.now() - lotTs(l) > 4 * 3600e3) att.push({ l, iss: 'Waiting over 4 h', cls: 'warn', d: waitTxt(l.ts) }); });
-    lotsAll.filter((l) => (l.status === 'supervisor' || l.status === 'onhold') && st(l).bad.length).forEach((l) => {
-      const n = st(l).bad.length;
-      att.push({ l, iss: 'Out-of-spec readings', cls: 'ng', d: `${n} reading${n > 1 ? 's' : ''}` });
-    });
-    lotsAll.filter((l) => l.status === 'supervisor' && l.returnNote).forEach((l) => att.push({ l, iss: 'Reopened for correction', cls: 'info', d: l.returnNote || '' }));
-
-    // operators and supervisors (period numbers)
-    const opRows = users.filter((u) => u.role === 'operator').map((u) => {
-      const ls = lots.filter((l) => l.op?.by?.id === u.id);
-      const its = ls.reduce((a, l) => a + l.qty, 0);
-      const b = ls.reduce((a, l) => a + ngOf(l), 0);
-      const cur = lotsAll.find((l) => l.status === 'operator' && l.opBy?.id === u.id);
-      return { id: u.id, n: shortName(u.name), lots: ls.length, items: its, bad: b, rate: its ? (b / its) * 100 : 0, cur };
-    });
-    const supRows = users.filter((u) => u.role === 'supervisor').map((u) => {
-      const ls = rev.filter((l) => l.sup?.by?.id === u.id);
-      return { id: u.id, n: shortName(u.name), lots: ls.length, ap: dec(ls, 'Approved'), rj: dec(ls, 'Rejected'), oos: ls.reduce((a, l) => a + st(l).bad.length, 0) };
-    });
-
-    return { lots, items, bad, done, wait, insp, days, itemRows, pipe, ptot, rev, ap, rj, spots, spotNg, dsum, top, fmx, checkName, att, opRows, supRows };
-  }, [ws, from, to]);
+    const PIPE_CLS = { operator: 'p-insp', supervisor: 'p-wait', onhold: 'p-cancel', completed: 'p-done' } as const;
+    const pipe = (pipeQ.data ?? []).map((x) => ({ k: x.key, n: x.label, c: PIPE_CLS[x.key], v: x.count }));
+    const ptot = pipe.reduce((acc, x) => acc + x.v, 0) || 1;
+    const top = failQ.data ?? [];
+    const fmx = top.length ? top[0].count : 1;
+    const ap = dec?.approved ?? 0;
+    const rj = dec?.rejected ?? 0;
+    const issue = (r: DashAttentionRow) =>
+      r.kind === 'waiting' ? { iss: 'Waiting over 4 h', cls: 'warn', d: waitTxt(r.ts) }
+        : r.kind === 'out_of_spec' ? { iss: 'Out-of-spec readings', cls: 'ng', d: `${r.count} reading${(r.count ?? 0) > 1 ? 's' : ''}` }
+          : { iss: 'Reopened for correction', cls: 'info', d: r.note || '' };
+    const att = (attQ.data?.items ?? []).map((r) => ({ l: r, ...issue(r) }));
+    return {
+      lotsInspected: k?.lots_inspected ?? 0,
+      beingInspected: k?.being_inspected ?? 0,
+      items: k?.part_items ?? 0,
+      bad: k?.bad_parts ?? 0,
+      completed: k?.lots_completed ?? 0,
+      onHold: k?.on_hold ?? 0,
+      kpiSpots: k?.spot_checks ?? 0,
+      waiting: k?.waiting ?? 0,
+      oldestWaitTs: k?.oldest_wait_ts ?? null,
+      days, itemRows, pipe, ptot, top, fmx,
+      ap, rj, spots: dec?.spot_checks ?? 0, spotNg: dec?.problems_found ?? 0, dsum: ap + rj || 1,
+      att, attTotal,
+      opRows: opsQ.data ?? [],
+      supRows: supsQ.data ?? [],
+    };
+  }, [kpiQ.data, decQ.data, daysQ.data, pipeQ.data, failQ.data, attQ.data, opsQ.data, supsQ.data, attTotal]);
 
   // 25 rows per page (hooks must run before the early return below).
-  const lotsPg = usePagination(displayedLots, `${selectedStatus}|${searchQuery}`);
-  const attPg = usePagination(view.att, `${from}|${to}`);
 
   if (isLoading) {
     return (
@@ -457,7 +448,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   const v = view;
-  const onHoldInPeriod = v.rev.length - v.done.length;
+  const onHoldInPeriod = v.onHold;
 
   const statusPill = (statusCat: StatusFilter) => {
     switch (statusCat) {
@@ -475,15 +466,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="sv-hello">
         <div>
           <h2>Team Overview</h2>
-          {/* Today's date, e.g. "9 Dec, 2026" */}
-          <p className="sub dz-today">{(() => { const d = new Date(); return `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}, ${d.getFullYear()}`; })()}</p>
+          {/* Selected period: today's date, or the range, e.g. "1 Dec 2026 - 14 Dec 2026" */}
+          <p className="sub dz-today">{periodText(from, to)}</p>
         </div>
-        <div className="drange">
-          <label htmlFor="afrom" className="sub">From</label>
-          <DateField id="afrom" label="From date" value={from} max={to || undefined} onChange={setFrom} />
-          <label htmlFor="ato" className="sub">to</label>
-          <DateField id="ato" label="To date" value={to} min={from || undefined} onChange={setTo} />
-          {hasRange && <button type="button" className="linkbtn" onClick={() => { setFrom(''); setTo(''); }}>Clear</button>}
+        <div className="dz-period">
+          <div className="dz-pmenu-wrap" ref={periodRef}>
+            <button
+              type="button"
+              className="dz-preset dz-pmenu-btn"
+              aria-haspopup="menu"
+              aria-expanded={periodOpen}
+              aria-label={`View period: ${presetLabel}`}
+              onClick={() => {
+                setPeriodOpen((o) => !o);
+                setShowCustom(preset === 'custom');
+                setCustomDraft(preset === 'custom' ? { from, to } : { from: '', to: '' });
+              }}
+            >
+              <svg className="dz-pmenu-cal" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path d="M5 6h14v14H5zM5 10h14M9 4v4M15 4v4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="dz-pmenu-lbl">{presetLabel}</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {periodOpen && (
+              <div className="dz-pmenu" role="menu">
+                {PERIOD_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={preset === p.id}
+                    className={`dz-pmenu-item${preset === p.id ? ' on' : ''}`}
+                    onClick={() => pickPreset(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={preset === 'custom'}
+                  className={`dz-pmenu-item${preset === 'custom' || showCustom ? ' on' : ''}`}
+                  onClick={() => setShowCustom(true)}
+                >
+                  Custom dates
+                </button>
+                {showCustom && (
+                  <div className="dz-pmenu-custom">
+                    <label htmlFor="pfrom" className="sub">From</label>
+                    <DateField
+                      id="pfrom" label="From date" value={customDraft.from}
+                      max={customDraft.to || isoDay(new Date())}
+                      onChange={(v) => setCustomDraft((d) => ({ ...d, from: v }))}
+                    />
+                    <label htmlFor="pto" className="sub">To</label>
+                    <DateField
+                      id="pto" label="To date" value={customDraft.to}
+                      min={customDraft.from || undefined} max={isoDay(new Date())}
+                      onChange={(v) => setCustomDraft((d) => ({ ...d, to: v }))}
+                    />
+                    <button
+                      type="button"
+                      className="btn primary dz-pmenu-save"
+                      disabled={!customDraft.from || !customDraft.to || customDraft.from > customDraft.to}
+                      onClick={saveCustom}
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -496,14 +553,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* ── Scan card (reference scanBar) ── */}
       <div className="home-top dashscan">
-        <button type="button" className="scancard" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} aria-label="Scan a barcode with the camera">
+        {/* Picture and title only (not clickable). The camera opens from "Scan with camera". */}
+        <div className="scancard">
           <span className="beam" aria-hidden="true"><span /></span>
           <span>
             <span className="ready"><i />Ready to scan</span>
             <h2>Scan a lot</h2>
             <span className="sub">The lot opens with its status or report.</span>
           </span>
-        </button>
+        </div>
         <div className="home-type">
           <form className="typebox" onSubmit={(e) => { e.preventDefault(); openCode(scanText); }}>
             <input
@@ -520,7 +578,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="dz-scanacts">
             <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
-            <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
+            <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Upload photo</button>
           </div>
           <input
             ref={photoRef}
@@ -541,8 +599,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="dz-kpis">
         <div className="dz-kpi">
           <span className="dz-kl">Lots inspected</span>
-          <b>{v.lots.length}</b>
-          <span className="dz-ks">{v.insp.length} being inspected now</span>
+          <b>{v.lotsInspected}</b>
+          <span className="dz-ks">{v.beingInspected} being inspected now</span>
         </div>
         <div className="dz-kpi">
           <span className="dz-kl">Part items checked</span>
@@ -551,13 +609,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
         <div className="dz-kpi">
           <span className="dz-kl">Lots completed</span>
-          <b>{v.done.length}</b>
-          <span className="dz-ks">{onHoldInPeriod ? `${onHoldInPeriod} on hold, ` : ''}{v.spots} spot checks</span>
+          <b>{v.completed}</b>
+          <span className="dz-ks">{onHoldInPeriod ? `${onHoldInPeriod} on hold, ` : ''}{v.kpiSpots} spot checks</span>
         </div>
-        <div className={`dz-kpi ${v.wait.length ? 'warn' : ''}`}>
+        <div className={`dz-kpi ${v.waiting ? 'warn' : ''}`}>
           <span className="dz-kl">Waiting for supervisor</span>
-          <b>{v.wait.length}</b>
-          <span className="dz-ks">{v.wait.length ? `Oldest ${waitTxt(v.wait[0].ts).replace('waiting ', '')}` : 'Nothing waiting'}</span>
+          <b>{v.waiting}</b>
+          <span className="dz-ks">{v.waiting ? `Oldest ${waitTxt(v.oldestWaitTs).replace('waiting ', '')}` : 'Nothing waiting'}</span>
         </div>
       </div>
 
@@ -577,9 +635,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           {v.top.length ? (
             <div className="dz-hb">
-              {v.top.map(([id, n]) => (
-                <div key={id} className="dz-hbr" data-tip={`${v.checkName(id)}: ${n} time${n > 1 ? 's' : ''}`}>
-                  <span>{v.checkName(id)}</span>
+              {v.top.map(({ id, name, count: n }) => (
+                <div key={id} className="dz-hbr" data-tip={`${name}: ${n} time${n > 1 ? 's' : ''}`}>
+                  <span>{name}</span>
                   <span className="dz-hbt"><i style={{ width: `${(n / v.fmx) * 100}%` }} /></span>
                   <b>{n}</b>
                 </div>
@@ -632,13 +690,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <section className="dz-card">
         <div className="dz-h">
           <h3>Needs attention</h3>
-          <span className="sub">{v.att.length ? `${v.att.length} item${v.att.length > 1 ? 's' : ''}` : 'All clear'}</span>
+          <span className="sub">{v.attTotal ? `${v.attTotal} item${v.attTotal > 1 ? 's' : ''}` : 'All clear'}</span>
         </div>
-        {v.att.length ? (
+        {v.attTotal ? (
           <table className="vt dz-t ctable">
             <thead><tr><th>Lot barcode</th><th>Issue</th><th>Details</th><th>Status</th></tr></thead>
             <tbody>
-              {attPg.pageItems.map(({ l, iss, cls, d }, i) => (
+              {v.att.map(({ l, iss, cls, d }, i) => (
                 <tr key={`${l.id}-${i}`} className="click" onClick={() => onSelectBatch(l.id)}>
                   <td className="ct-h"><span className="mono">{l.code}</span><div className="sub">{l.name}</div></td>
                   <td data-label="Issue"><span className={`pill ${cls} sm`}>{iss}</span></td>
@@ -651,12 +709,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ) : (
           <p className="sub dz-empty">No lots need your attention.</p>
         )}
-        {v.att.length > 0 && (
-          <Pager page={attPg.page} pages={attPg.pages} total={attPg.total} from={attPg.from} to={attPg.to} onPage={attPg.setPage} />
+        {v.attTotal > 0 && (
+          <Pager
+            page={Math.min(attPage, attPages)} pages={attPages} total={v.attTotal}
+            from={(Math.min(attPage, attPages) - 1) * attentionPageSize + 1}
+            to={Math.min(v.attTotal, Math.min(attPage, attPages) * attentionPageSize)}
+            onPage={setAttPage}
+          />
         )}
       </section>
 
-      {/* ── Operators + supervisors ── */}
+      {/* ── Operators + supervisors (not on the Super Admin's dashboard) ── */}
+      {showTeamCards && (
       <div className="dz-row">
         <section className="dz-card">
           <div className="dz-h">
@@ -668,12 +732,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <tbody>
               {v.opRows.length ? v.opRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
-                  <td className="ct-h"><b>{r.n}</b></td>
+                  <td className="ct-h"><b>{r.name}</b></td>
                   <td className="n" data-label="Lots">{r.lots}</td>
                   <td className="n" data-label="Part items">{r.items.toLocaleString('en-IN')}</td>
                   <td className="n" data-label="Bad">{r.bad}</td>
                   <td data-label="Bad rate"><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
-                  <td data-label="Now">{r.cur ? <span className="pill info sm">{doneN(r.cur)}/{r.cur.qty}</span> : <span className="sub">Idle</span>}</td>
+                  <td data-label="Now">{r.current ? <span className="pill info sm">{r.current.done}/{r.current.qty}</span> : <span className="sub">Idle</span>}</td>
                 </tr>
               )) : <tr><td colSpan={6} className="sub">No operators yet.</td></tr>}
             </tbody>
@@ -689,22 +753,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <tbody>
               {v.supRows.length ? v.supRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
-                  <td className="ct-h"><b>{r.n}</b></td>
+                  <td className="ct-h"><b>{r.name}</b></td>
                   <td className="n" data-label="Lots reviewed">{r.lots}</td>
-                  <td className="n" data-label="Approved">{r.ap}</td>
-                  <td className="n" data-label="Rejected">{r.rj}</td>
-                  <td className="n" data-label="Out of spec">{r.oos}</td>
+                  <td className="n" data-label="Approved">{r.approved}</td>
+                  <td className="n" data-label="Rejected">{r.rejected}</td>
+                  <td className="n" data-label="Out of spec">{r.out_of_spec}</td>
                 </tr>
               )) : <tr><td colSpan={5} className="sub">No supervisors yet.</td></tr>}
             </tbody>
           </table>
         </section>
       </div>
+      )}
 
       {/* ── Lots (existing admin functions: new batch, print label, PDF report) ── */}
       <section className="dz-card dz-lots">
         <div className="dz-h">
-          <h3>Lots <span className="dz-count">{allLots.length} total</span></h3>
+          <h3>Lots <span className="dz-count">{lotsSrv.data?.total_all ?? 0} total</span></h3>
+          {onUnregistered && (
           <button
             type="button"
             onClick={() => {
@@ -718,6 +784,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Plus className="w-4 h-4" />
             New Lot
           </button>
+          )}
         </div>
         <div className="sv-tools">
           <input
@@ -756,10 +823,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </tr>
             </thead>
             <tbody>
-              {displayedLots.length === 0 ? (
+              {lotsSrv.loading && !lotsSrv.data ? (
+                <tr><td colSpan={9} className="sub" style={{ padding: 22, textAlign: 'center' }}>Loading lots…</td></tr>
+              ) : lotsSrv.rows.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="sub" style={{ padding: 22, textAlign: 'center' }}>
-                    {allLots.length === 0
+                    {!lotsSrv.data?.total_all
                       ? 'No batches yet. Create one to get started.'
                       : searchQuery.trim()
                       ? `No lot matches “${searchQuery}”.`
@@ -767,7 +836,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </td>
                 </tr>
               ) : (
-                lotsPg.pageItems.map((lot) => (
+                lotsSrv.rows.map((r) => {
+                  const lot = {
+                    batch_id: r.id, lot_number: r.code, lot_name: `Lot ${r.code.slice(-9, -3) || r.id}`,
+                    part_no: r.part_no || '—', part_name: r.part_name || '—', lot_quantity: r.qty,
+                    status_category: r.status as StatusFilter, operator_name: r.prepared_by_name || '—',
+                    supervisor_name: r.checked_by_name || '—', ng_count: r.ng_count, rev: r.round,
+                    updated_short: fmtDateIST(r.updated_at || r.date || ''),
+                  };
+                  return (
                   <tr key={lot.batch_id} onClick={() => onSelectBatch(lot.batch_id)} className="click">
                     <td className="ct-h">
                       <span className="mono">{lot.lot_number}</span>
@@ -822,13 +899,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
 
-        <Pager page={lotsPg.page} pages={lotsPg.pages} total={lotsPg.total} from={lotsPg.from} to={lotsPg.to} onPage={lotsPg.setPage} />
+        {lotsSrv.error && <p className="err">{lotsSrv.error}</p>}
+        <Pager {...lotsSrv.pager} />
       </section>
 
       {/* ── New lot modal ── */}

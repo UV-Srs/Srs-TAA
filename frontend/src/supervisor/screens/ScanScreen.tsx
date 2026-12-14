@@ -62,14 +62,15 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
   return (
     <>
       <div className="home-top dashscan">
-        <button className="scancard" onClick={openCamera} aria-label="Scan a lot barcode">
+        {/* Picture and title only (not clickable). The camera opens from "Scan with camera". */}
+        <div className="scancard">
           <span className="beam" aria-hidden="true"><span></span></span>
           <span>
             <span className="ready"><i></i>Ready to scan</span>
             <h2>Scan a lot to review</h2>
             <span className="sub">The lot opens for review straight away.</span>
           </span>
-        </button>
+        </div>
         <div className="home-type">
           <div className="typebox">
             <input
@@ -93,7 +94,7 @@ export const ScanScreen: React.FC<ScanScreenProps> = ({ onScan }) => {
           {scanErr && <p className="err scanerr">{scanErr}</p>}
           <div className="sv-scanacts">
             <button className="btn primary" onClick={openCamera} disabled={scanBusy}>Scan with camera</button>
-            <button className="btn" onClick={() => nativeRef.current?.click()} disabled={scanBusy}>Take photo and scan</button>
+            <button className="btn" onClick={() => nativeRef.current?.click()} disabled={scanBusy}>Upload photo</button>
           </div>
           <input
             id="bcnative"

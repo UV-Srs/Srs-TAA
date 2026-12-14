@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { User, InAppNotification } from '../types';
 import { fmtTimeIST } from '../lib/time';
+import { isAdminRole, roleLabel } from '../lib/roles';
 import {
   Bell, FileText, LayoutDashboard, Users, PlusCircle,
   ShieldCheck, WifiOff, LogOut, ChevronDown, Check, UserCircle2
@@ -159,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const navTabs = [
     { id: 'sheet', label: 'Inspection', icon: FileText },
-    ...(user.role === 'admin'
+    ...(isAdminRole(user.role)
       ? [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'builder', label: 'Templates', icon: PlusCircle },
@@ -171,7 +172,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   // ---------- Admin portal: the reference design's top bar (.top / .brand / .meta / .bell / .npanel) ----------
   // Same data and actions as the operator / supervisor header below; only the markup differs.
-  if (user.role === 'admin') {
+  if (isAdminRole(user.role)) {
     return (
       <header className="top no-print" data-adm-header>
         <div className="brand">
@@ -251,7 +252,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="av">{user.full_name.charAt(0).toUpperCase()}</span>
               <span className="whotxt">
                 <b>{user.full_name}</b>
-                <small>Admin</small>
+                <small>{roleLabel(user.role)}</small>
               </span>
               <ChevronDown className="w-4 h-4" style={{ color: 'var(--muted)' }} />
             </button>
@@ -261,7 +262,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="av">{user.full_name.charAt(0).toUpperCase()}</span>
                   <span>
                     <b>{user.full_name}</b>
-                    <small>Admin · @{user.username}</small>
+                    <small>{roleLabel(user.role)} · @{user.username}</small>
                   </span>
                 </div>
                 <button type="button" className="signout" role="menuitem" onClick={onLogout}>
@@ -376,7 +377,7 @@ export const Header: React.FC<HeaderProps> = ({
                   )}
                 </div>
 
-                {(user.role as string) === 'admin' && (
+                {isAdminRole(user.role) && (
                   <button
                     type="button"
                     onClick={() => { setIsNotifOpen(false); setActiveTab('notifications'); }}

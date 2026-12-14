@@ -369,7 +369,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
                   ) : (
                     <>
                       <Camera className="w-4 h-4 text-slate-700" />
-                      <span>{liveCameraAvailable() ? 'Turn On Camera' : 'Take photo and scan'}</span>
+                      <span>{liveCameraAvailable() ? 'Turn On Camera' : 'Upload photo'}</span>
                     </>
                   )}
                 </button>
@@ -380,7 +380,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
                     onClick={() => photoRef.current?.click()}
                     className="mt-2 text-[11px] font-medium text-white/90 underline underline-offset-2 mx-auto block"
                   >
-                    Take photo and scan instead
+                    Upload photo instead
                   </button>
                 )}
               </div>

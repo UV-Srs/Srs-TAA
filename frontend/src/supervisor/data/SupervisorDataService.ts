@@ -1,4 +1,4 @@
-import type { CheckResult, Disposition, ItemAnswer, OpenLotResult, ProtoStatus, SpotCheck, Workspace } from './types';
+import type { CheckResult, Disposition, ItemAnswer, LotListPage, LotListQuery, OpenLotResult, ProtoStatus, SpotCheck, SupervisorDashboard, Workspace } from './types';
 
 /**
  * Everything the supervisor screens read or write goes through this interface
@@ -8,8 +8,14 @@ import type { CheckResult, Disposition, ItemAnswer, OpenLotResult, ProtoStatus, 
  * Every write requires the lot to be locked to the current supervisor (openLot).
  */
 export interface SupervisorDataService {
-  /** Users, templates (SHEET / ITEMS / PARAMS) and lots. */
-  getWorkspace(): Promise<Workspace>;
+  /** Users and the one open lot (with its template). lotId 0 = no lot (just me and the users). */
+  getWorkspace(lotId: number): Promise<Workspace>;
+  /** One page of the Lots list, filtered and sorted on the server. */
+  listLots(query: LotListQuery): Promise<LotListPage>;
+  /** The lot with exactly this barcode (any status), or null. */
+  findLot(code: string): Promise<Workspace['lots'][number] | null>;
+  /** Dashboard numbers. */
+  getDashboard(): Promise<SupervisorDashboard>;
   /** Prototype ACT.svopen: lock a reviewable lot to me, or open a completed one read-only. */
   openLot(lotId: number): Promise<OpenLotResult>;
   /** True when this code is a sheet (template) the admin has not created a batch for yet. */

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Download } from 'lucide-react';
-import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers, fetchBatches } from '../api';
+import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers } from '../api';
 import type { AuditLogEntry, AuditLogFilters, User } from '../types';
 import { describeAction, categoryOf, CATEGORY_ORDER } from '../lib/auditLabels';
 import { DateField } from '../admin/DateField';
@@ -12,6 +12,7 @@ const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 const PAGE_SIZE = 25;
 const ROLES: { id: string; label: string }[] = [
   { id: '', label: 'All roles' },
+  { id: 'super_admin', label: 'Super Admin' },
   { id: 'admin', label: 'Admin' },
   { id: 'supervisor', label: 'Supervisor' },
   { id: 'operator', label: 'Operator' },
@@ -22,6 +23,7 @@ const fmtTime = fmtDateTimeIST;
 
 const rolePill = (role?: string | null) => {
   const r = (role || '').toLowerCase();
+  if (r === 'super_admin') return <span className="pill neutral sm">Super Admin</span>;
   if (r === 'admin') return <span className="pill neutral sm">Admin</span>;
   if (r === 'supervisor') return <span className="pill warn sm">Supervisor</span>;
   if (r === 'operator') return <span className="pill info sm">Operator</span>;
@@ -64,7 +66,6 @@ export const AuditLogsView: React.FC = () => {
   const [dateTo, setDateTo] = useState(() => isoDay(new Date()));
   const [users, setUsers] = useState<User[]>([]);
   // Lot barcode for each lot id (the audit rows store the lot id).
-  const [lotCodes, setLotCodes] = useState<Record<number, string>>({});
 
   const filters: AuditLogFilters = { q: debounced, role, action_type: action, user_id: userId, date_from: dateFrom, date_to: dateTo };
   const filterKey = JSON.stringify(filters);
@@ -79,9 +80,6 @@ export const AuditLogsView: React.FC = () => {
   useEffect(() => {
     fetchAuditActions().then(setActions).catch(() => {});
     fetchUsers().then((u) => setUsers([...u].sort((a, b) => a.full_name.localeCompare(b.full_name)))).catch(() => {});
-    fetchBatches()
-      .then((bs) => setLotCodes(Object.fromEntries(bs.map((b) => [b.batch_id, b.lot_number]))))
-      .catch(() => {});
   }, []);
 
   const load = async (p: number) => {
@@ -244,7 +242,7 @@ export const AuditLogsView: React.FC = () => {
                         <td className="nowrap" data-label="Action"><b>{act.label}</b><div className="sub">{categoryOf(l.action_type)}</div></td>
                         <td className="mono nowrap" data-label="Lot barcode">
                           {l.batch_id
-                            ? (lotCodes[l.batch_id] || `Lot #${l.batch_id}`)
+                            ? (l.lot_number || `Lot #${l.batch_id}`)
                             : l.sheet_id
                               ? <>{l.sheet_id}<div className="sub">Template</div></>
                               : <span className="sub">—</span>}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { User } from '../types';
 import { LotQuotaBadge } from './LotQuotaBadge';
+import { isAdminRole, roleLabel } from '../lib/roles';
 
 interface SidebarProps {
   user: User;
@@ -20,7 +21,7 @@ const ICONS: Record<string, React.ReactNode> = {
 
 /** Admin left navigation (reference: nav.svnav2). Collapses to an icon rail below 1100px. */
 export const Sidebar: React.FC<SidebarProps> = ({ user, activeTab, setActiveTab, onHoldCount = 0 }) => {
-  const isAdmin = user.role === 'admin';
+  const isAdmin = isAdminRole(user.role);
 
   const navItems: { id: string; label: string; badge?: number }[] = isAdmin
     ? [
@@ -33,8 +34,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, activeTab, setActiveTab,
     : [{ id: 'sheet', label: 'Lots', badge: onHoldCount }];
 
   return (
-    <nav className="svnav2 no-print" aria-label={isAdmin ? 'Admin' : 'Menu'}>
-      <div className="nv-sec">{isAdmin ? 'Admin' : 'Menu'}</div>
+    <nav className="svnav2 no-print" aria-label={isAdmin ? roleLabel(user.role) : 'Menu'}>
+      <div className="nv-sec">{isAdmin ? roleLabel(user.role) : 'Menu'}</div>
       {navItems.map((item) => (
         <button
           key={item.id}

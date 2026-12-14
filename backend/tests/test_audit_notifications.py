@@ -15,9 +15,10 @@ def _uniq(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
 
 
-def _create_user(client, admin, role="operator"):
+def _create_user(client, super_admin, role="operator"):
+    """Only the Super Admin can add team members."""
     username = _uniq("t")
-    r = client.post("/api/admin/users", headers=admin, json={
+    r = client.post("/api/admin/users", headers=super_admin, json={
         "username": username, "full_name": f"Test {username}", "password": "Passw0rd!x", "role": role})
     assert r.status_code == 200, r.text
     return r.json()["user_id"], username
@@ -71,8 +72,8 @@ def test_failed_login_is_audited_without_the_password_and_alerts_admins_once(cli
     assert len(mine) == 1 and mine[0]["severity"] == "critical"
 
 
-def test_logout_is_audited(client, admin):
-    uid, username = _create_user(client, admin)
+def test_logout_is_audited(client, admin, super_admin):
+    uid, username = _create_user(client, super_admin)
     h = _login(client, username)
     assert client.post("/api/auth/logout", headers=h).status_code == 200
     assert _audit(client, admin, action_type="USER_LOGOUT", q=username)["total"] == 1
@@ -80,20 +81,20 @@ def test_logout_is_audited(client, admin):
 
 # ── audit retention ───────────────────────────────────────────────────────────────────────────────
 
-def test_deleting_or_deactivating_a_user_keeps_their_audit_history(client, admin):
-    uid, username = _create_user(client, admin)
+def test_deleting_or_deactivating_a_user_keeps_their_audit_history(client, admin, super_admin):
+    uid, username = _create_user(client, super_admin)
     _login(client, username)  # one audit row by this user
 
-    r = client.patch(f"/api/admin/users/{uid}/deactivate", headers=admin)
+    r = client.patch(f"/api/admin/users/{uid}/deactivate", headers=super_admin)
     assert r.status_code == 200 and r.json()["purged_audit_logs_count"] == 0
     assert _audit(client, admin, user_id=uid, action_type="USER_LOGIN")["total"] == 1
-    client.patch(f"/api/admin/users/{uid}/activate", headers=admin)
+    client.patch(f"/api/admin/users/{uid}/activate", headers=super_admin)
 
-    assert client.delete(f"/api/admin/users/{uid}", headers=admin).status_code == 200
+    assert client.delete(f"/api/admin/users/{uid}", headers=super_admin).status_code == 200
     kept = _audit(client, admin, q=username, action_type="USER_LOGIN")
     assert kept["total"] == 1
     assert kept["items"][0]["actor_username"] == username and kept["items"][0]["user_id"] is None
-    # the admin's own actions on the account are recorded too
+    # the Super Admin's actions on the account are recorded too (and the admin can read them)
     actions = {i["action_type"] for i in _audit(client, admin, q=username, page_size=100)["items"]}
     assert {"USER_CREATED", "USER_DEACTIVATED", "USER_ACTIVATED", "USER_DELETED"} <= actions
 
@@ -135,13 +136,13 @@ def test_audit_endpoints_are_admin_only(client, operator, supervisor):
 
 # ── notifications: per-user read state ────────────────────────────────────────────────────────────
 
-def test_reading_a_role_notification_only_marks_it_read_for_that_user(client, admin):
-    _, other_name = _create_user(client, admin, role="admin")
+def test_reading_a_role_notification_only_marks_it_read_for_that_user(client, admin, super_admin):
+    _, other_name = _create_user(client, super_admin, role="admin")
     other = _login(client, other_name)
 
     # an admin-wide notification (a user change alerts every admin)
-    uid, _ = _create_user(client, admin)
-    client.patch(f"/api/admin/users/{uid}/deactivate", headers=admin)
+    uid, _ = _create_user(client, super_admin)
+    client.patch(f"/api/admin/users/{uid}/deactivate", headers=super_admin)
 
     mine = client.get("/api/notifications/page", headers=admin, params={"unread_only": True, "kind": "user"}).json()
     theirs = client.get("/api/notifications/page", headers=other, params={"unread_only": True, "kind": "user"}).json()

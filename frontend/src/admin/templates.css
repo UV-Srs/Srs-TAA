@@ -17,7 +17,11 @@
 /* Editor head */
 .adm-root .tp-head .sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .adm-root .tp-head .sub .mono{font-size:13px}
-.adm-root .tp-usage{display:flex;gap:10px;align-items:flex-start;background:var(--surface2);border-radius:12px;padding:10px 14px;margin:12px 0 0;font-size:13px;color:var(--muted)}
+/* Title with the "i" beside it; hover / focus shows how many lots use the template. */
+.adm-root .tp-title{display:flex;align-items:center;gap:10px}
+.adm-root .tp-usage-i{position:relative;display:inline-grid;place-items:center;flex:none;color:var(--warn,#B7791F);cursor:help;border-radius:50%;outline-offset:3px}
+.adm-root .tp-usage-tip{position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);z-index:50;width:max-content;max-width:320px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--surface);font-size:13px;font-weight:500;line-height:1.4;letter-spacing:normal;white-space:normal;box-shadow:0 8px 24px rgba(15,23,42,.18);opacity:0;visibility:hidden;transition:opacity .12s;pointer-events:none}
+.adm-root .tp-usage-i:hover .tp-usage-tip,.adm-root .tp-usage-i:focus-visible .tp-usage-tip{opacity:1;visibility:visible}
 
 /* Section heading with an action button on the right */
 .adm-root .ts-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -116,7 +120,7 @@
 .adm-root .ti-combo-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;border:0;background:none;color:var(--muted);cursor:pointer}
 .adm-root .ti-combo-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);min-width:200px;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .adm-root .ti-combo-list li{padding:9px 10px;border-radius:7px;font-size:14px;cursor:pointer;white-space:nowrap}
-.adm-root .ti-combo-list li:hover{background:var(--surface2)}
+.adm-root .ti-combo-list li:hover{background:var(--accent-soft);color:var(--primary)}
 .adm-root .ti-combo-list li.on{font-weight:600;color:var(--primary)}
 /* Let the method list show past the table's edge; the first and last rows keep the rounded corners instead */
 .adm-root .tt{overflow:visible}
@@ -130,3 +134,14 @@
 .adm-root .modal.cd-modal .modal-f{padding:12px 18px}
 .adm-root .modal.cd-modal .modal-f .btn{min-height:40px;padding:0 16px;font-size:14px}
 .adm-root .modal.cd-modal .cd-ico{width:32px;height:32px}
+
+/* View-only template (Super Admin): the editor sits in <fieldset class="tp-ro" disabled>.
+   Hide the buttons that only make sense when editing, and keep the locked values easy to read. */
+.adm-root .tp-ro .ts-act,
+.adm-root .tp-ro .tr-add,
+.adm-root .tp-ro .tr-x,
+.adm-root .tp-ro .ti-combo-btn{display:none}
+.adm-root .tp-ro input:disabled,
+.adm-root .tp-ro select:disabled,
+.adm-root .tp-ro textarea:disabled,
+.adm-root .tp-ro .ti:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:default}

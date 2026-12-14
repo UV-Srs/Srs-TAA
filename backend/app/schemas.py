@@ -14,7 +14,7 @@ class UserCreate(BaseModel):
     employee_id: Optional[str] = None
     full_name: str
     password: str
-    role: str  # 'admin', 'supervisor', 'operator'
+    role: str  # 'admin', 'supervisor', 'operator' (a Super Admin is created only by the setup command)
 
 class UserUpdate(BaseModel):
     username: Optional[str] = None
@@ -273,6 +273,7 @@ class SheetTemplateResponse(BaseModel):
     qr_code_value: str
     barcode_value: str
     created_by: Optional[int] = None
+    created_by_name: Optional[str] = None  # full name of the admin who created the template
     created_at: Optional[datetime] = None
     control_items: List[ControlItemResponse] = []
 
@@ -394,6 +395,22 @@ class InspectionBatchResponse(BaseModel):
     class Config:
         from_attributes = True
 
+
+class OperatorTodayStats(BaseModel):
+    lots: int = 0
+    items: int = 0
+    bad: int = 0
+    total: int = 0
+
+
+class OperatorLotsPage(BaseModel):
+    """One page of the operator's own lots (GET /api/batches/mine), plus the Today numbers."""
+    items: List[InspectionBatchResponse]
+    total: int
+    page: int
+    page_size: int
+    today: OperatorTodayStats
+
 class InspectionBatchDetail(InspectionBatchResponse):
     cell_responses: List[CellResponseView] = []
 
@@ -476,6 +493,8 @@ class AuditLogResponse(BaseModel):
     ip_address: Optional[str] = None
     user_agent: Optional[str] = None
     created_at: Optional[datetime] = None
+    # The lot's barcode, for rows about a lot (filled in by the search endpoint).
+    lot_number: Optional[str] = None
 
     class Config:
         from_attributes = True

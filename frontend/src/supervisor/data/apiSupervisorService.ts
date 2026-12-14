@@ -1,6 +1,6 @@
 import { apiRequest, downloadAuthenticatedFile, notifyQuotaChanged } from '../../api';
 import type { SupervisorDataService } from './SupervisorDataService';
-import type { ItemAnswer, OpenLotResult, PersonRef, ProtoStatus, Workspace } from './types';
+import type { ItemAnswer, LotListPage, LotListQuery, OpenLotResult, PersonRef, ProtoStatus, SupervisorDashboard, Workspace } from './types';
 
 const getAuthHeader = (): Record<string, string> => {
   const token = localStorage.getItem('taa_jwt_token');
@@ -12,8 +12,24 @@ const put = (path: string, body: unknown) =>
 
 /** Live implementation backed by /api/supervisor/* (backend/app/routes/supervisor_routes.py). */
 export const apiSupervisorService: SupervisorDataService = {
-  getWorkspace() {
-    return apiRequest<Workspace>('/api/supervisor/workspace');
+  getWorkspace(lotId: number) {
+    return apiRequest<Workspace>(`/api/supervisor/workspace?lot_id=${Math.max(0, lotId || 0)}`);
+  },
+
+  listLots(query: LotListQuery) {
+    const sp = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => { if (v !== undefined && String(v).trim() !== '') sp.set(k, String(v).trim()); });
+    return apiRequest<LotListPage>(`/api/supervisor/lots?${sp.toString()}`);
+  },
+
+  async findLot(code: string) {
+    if (!code.trim()) return null;
+    const res = await apiRequest<LotListPage>(`/api/supervisor/lots?code=${encodeURIComponent(code.trim())}&page_size=1`);
+    return res.lots[0] ?? null;
+  },
+
+  getDashboard() {
+    return apiRequest<SupervisorDashboard>('/api/supervisor/dashboard');
   },
 
   async batchNotCreated(code: string): Promise<boolean> {
