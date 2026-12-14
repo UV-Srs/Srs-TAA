@@ -427,3 +427,32 @@ h3 {
 /* Every table: column names and cell contents are left-aligned (overrides numeric / action / centred columns).
    Report tables (.rt) are excluded and keep their own alignment (centred sample/check columns). */
 table:not(.rt) th, table:not(.rt) td { text-align: left !important; }
+
+/* Drop-down lists (components/SelectMenuHost.tsx): the app draws the list instead of the browser,
+   so hover uses the sidebar's light blue (accent-soft + primary) instead of the system blue.
+   The --sm-* colours are copied from the select's own page. */
+.selmenu {
+  position: fixed;
+  z-index: 10000;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--sm-line);
+  border-radius: 12px;
+  background: var(--sm-surface);
+  color: var(--sm-ink);
+  font-size: 14px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .14);
+}
+.selmenu-opt {
+  padding: 9px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+.selmenu-opt.on { font-weight: 600; color: var(--sm-primary); }
+.selmenu-opt.act { background: var(--sm-soft); color: var(--sm-primary); }
+.selmenu-opt.dis { opacity: .45; cursor: default; }
+.selmenu-grp { padding: 8px 12px 4px; font-size: 12px; font-weight: 600; color: var(--sm-muted); }

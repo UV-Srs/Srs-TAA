@@ -116,7 +116,7 @@
 .adm-root .ti-combo-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;border:0;background:none;color:var(--muted);cursor:pointer}
 .adm-root .ti-combo-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);min-width:200px;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 .adm-root .ti-combo-list li{padding:9px 10px;border-radius:7px;font-size:14px;cursor:pointer;white-space:nowrap}
-.adm-root .ti-combo-list li:hover{background:var(--surface2)}
+.adm-root .ti-combo-list li:hover{background:var(--accent-soft);color:var(--primary)}
 .adm-root .ti-combo-list li.on{font-weight:600;color:var(--primary)}
 /* Let the method list show past the table's edge; the first and last rows keep the rounded corners instead */
 .adm-root .tt{overflow:visible}

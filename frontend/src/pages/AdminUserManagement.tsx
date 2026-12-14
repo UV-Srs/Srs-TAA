@@ -446,7 +446,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
           <div className="rowbtns">
             <button type="button" className="btn" onClick={() => setIsFormOpen(false)}>Cancel</button>
             <button type="submit" className="btn primary" disabled={isSubmitting}>
-              {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Add user'}
+              {isSubmitting ? 'Saving...' : editingUserId ? 'Save changes' : 'Create'}
             </button>
           </div>
         </form>
