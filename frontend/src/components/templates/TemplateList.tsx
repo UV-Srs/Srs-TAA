@@ -1,3 +1,4 @@
+import { openIfNotSelecting } from '../../lib/selection';
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { fetchSheetList, type SheetListRow } from '../../api';
@@ -91,7 +92,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({ onSelect, onNew, rel
                 key={s.sheet_id}
                 className="click"
                 tabIndex={0}
-                onClick={() => onSelect(s)}
+                onClick={openIfNotSelecting(() => onSelect(s))}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s); } }}
               >
                 <td className="ct-h">

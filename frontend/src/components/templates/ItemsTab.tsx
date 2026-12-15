@@ -57,7 +57,10 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   const renderRow = (x: DraftItem, n: number) => {
     const kind = detectKind(x);
     const numeric = kind === 'numeric';
-    const typeSel = (
+    const isVisualStage = x.stage_name.trim() === 'Visual checks';
+    const typeSel = isVisualStage ? (
+      <span className="ti ti-static">Yes / No</span>
+    ) : (
       <select
         className="ti"
         aria-label="Type"
@@ -130,6 +133,12 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
           defaultValue={x.max_val ?? ''} key={`${x._uid}-max`}
           onKeyDown={allowDecimal}
           onChange={(e) => onChange(x._uid, { max_val: num(e.target.value) })} />
+        <select className="ti" aria-label="Unit" value={x.unit || 'mm'}
+          onChange={(e) => onChange(x._uid, { unit: e.target.value })}>
+          <option value="mm">mm</option>
+          <option value="cm">cm</option>
+          {x.unit && x.unit !== 'mm' && x.unit !== 'cm' && <option value={x.unit}>{x.unit}</option>}
+        </select>
         {del}
       </div>
     );
@@ -164,7 +173,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
           const rows = mine.filter((i) => i.stage_name.trim() === g.trim());
           const child = section === 'supervisor' && isChildStage(g);
           const childName = g.replace(/^child part,?\s*/i, '');
-          const heading = section === 'supervisor' && /^product/i.test(g) ? 'Product (flare)' : g;
+          const heading = section === 'supervisor' && /^product/i.test(g) ? 'Main part' : g;
           return (
             <React.Fragment key={gi}>
               {child ? (
@@ -177,13 +186,13 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
                 <div className="tg">{heading}</div>
               )}
               {section === 'supervisor' && (
-                <div className="th dim"><span>Dimension</span><span>Min</span><span>Max</span><span /></div>
+                <div className="th dim"><span>Dimension</span><span>Min</span><span>Max</span><span>Unit</span><span /></div>
               )}
               {rows.map((x, i) => renderRow(x, i + 1))}
               <button type="button" className="tr-add" onClick={() => onAdd(g)}>
                 {section === 'operator'
                   ? `+ Add ${g.toLowerCase().replace(/s$/, '')}`
-                  : child ? '+ Add child part dimension' : '+ Add flare dimension'}
+                  : child ? '+ Add child part dimension' : '+ Add main part dimension'}
               </button>
             </React.Fragment>
           );

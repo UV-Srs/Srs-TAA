@@ -268,7 +268,9 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
         control_item_name: it.control_item_name.trim(),
         specification_content: it.specification_content.trim(),
         application_method: (it.application_method || '').trim(),
-        unit: detectKind(it) === 'numeric' ? (it.unit || '').trim() || null : null,
+        unit: detectKind(it) === 'numeric'
+          ? (it.unit || '').trim() || (sectionOf(it) === 'supervisor' ? 'mm' : null)
+          : null,
       };
     }),
   };

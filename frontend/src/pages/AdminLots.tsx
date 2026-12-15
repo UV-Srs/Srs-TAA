@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { openIfNotSelecting } from '../lib/selection';
 import { getCsvExportUrl, downloadCsvReport, handleReportDownloadClick, findLotByCode, type LotRow, type LotStatus } from '../api';
 import { protoTime, shortName, shortTime } from '../supervisor/logic/format';
 import '../admin/lots.css';
@@ -108,7 +109,7 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
               </tr>
             ) : (
               rows.map((x) => (
-                <tr key={x.id} className="click" onClick={() => onOpenLot(x.id)}>
+                <tr key={x.id} className="click" onClick={openIfNotSelecting(() => onOpenLot(x.id))}>
                   <td className="ct-h"><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
                   <td data-label="Part no."><span className="mono">{x.part_no || '—'}</span><div className="sub">{x.part_name || ''}</div></td>
                   <td data-label="Operator">{opName(x)}</td>

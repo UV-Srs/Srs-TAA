@@ -1,3 +1,4 @@
+import { openIfNotSelecting } from '../lib/selection';
 import React, { useState, useEffect, useRef } from 'react';
 import { Download } from 'lucide-react';
 import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers } from '../api';
@@ -231,7 +232,7 @@ export const AuditLogsView: React.FC = () => {
                     const act = describeAction(l.action_type);
                     const who = actorOf(l);
                     return (
-                      <tr key={l.log_id} className="click" onClick={() => setSelected(l)}>
+                      <tr key={l.log_id} className="click" onClick={openIfNotSelecting(() => setSelected(l))}>
                         <td className="nowrap ct-h">{fmtTime(l.created_at)}</td>
                         <td data-label="User">
                           <div className="person">

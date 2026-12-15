@@ -111,6 +111,14 @@ export const App: React.FC = () => {
     setIsCreateBatchOpen(true);
   };
 
+  // An admin scanned a code that has no lot or template: say so and let them choose what to create.
+  const [unknownCode, setUnknownCode] = useState<string | null>(null);
+  const [templatePart, setTemplatePart] = useState<string>('');
+  const askUnknownCode = (code: string) => {
+    if (!canCreateLotsAndTemplates(currentUser?.role)) return;
+    setUnknownCode(code);
+  };
+
   const handleBatchCreatedFromModal = (newBatchId: number) => {
     setIsCreateBatchOpen(false);
     setCurrentBatchId(newBatchId);
@@ -132,7 +140,7 @@ export const App: React.FC = () => {
     // SCAN_NOT_FOUND: phone scanned an unregistered barcode — open CreateBatchModal on desktop
     const unsub4 = onScanNotFound((data) => {
       if (canCreateLotsAndTemplates(currentUser.role) && !isMobileDevice()) {
-        handleOpenCreateBatch(data.raw_code, '', data.raw_code);
+        askUnknownCode(data.raw_code);
       }
     });
 
@@ -155,7 +163,7 @@ export const App: React.FC = () => {
         const scan = await fetchPendingScan();
         if (!scan) return;
         if (scan.type === 'SCAN_NOT_FOUND' && canCreateLotsAndTemplates(currentUser.role)) {
-          handleOpenCreateBatch(scan.raw_code, '', scan.raw_code);
+          askUnknownCode(scan.raw_code);
         }
       } catch {}
     }, 10000);
@@ -190,7 +198,13 @@ export const App: React.FC = () => {
   // Every in-app tab change goes through here so a screen with unsaved work can ask first.
   const requestTab = (tab: string) => guardedNavigate(() => setActiveTab(tab));
   // Left nav: Lots always opens the list of all lots.
-  const navTab = (tab: string) => guardedNavigate(() => { if (tab === 'sheet') setLotDetail(false); setActiveTab(tab); });
+  const [templatesNavKey, setTemplatesNavKey] = useState(0);
+  const navTab = (tab: string) => guardedNavigate(() => {
+    if (tab === 'sheet') setLotDetail(false);
+    // Templates always opens the list, even when a template is already open in the editor.
+    if (tab === 'builder' && activeTab === 'builder') setTemplatesNavKey((k) => k + 1);
+    setActiveTab(tab);
+  });
 
   const handleSelectBatchByCode = async (batchCode: string) => {
     const found = (await findBatchByCode(batchCode)) || (await findBatchByCode(`TAA-${batchCode}`));
@@ -340,7 +354,7 @@ export const App: React.FC = () => {
         currentUser={currentUser}
         onBatchResolved={handleOpenBatch}
         onTemplateResolved={handleTemplateResolved}
-        onRequestCreateBatch={canCreateLotsAndTemplates(currentUser.role) ? (code) => handleOpenCreateBatch(code, '', code) : undefined}
+        onRequestCreateBatch={canCreateLotsAndTemplates(currentUser.role) ? askUnknownCode : undefined}
       />
 
       {/* Body: left nav + page (reference .svshell / .svnav2 / .svbody) */}
@@ -387,7 +401,7 @@ export const App: React.FC = () => {
               }}
               onBatchResolved={handleOpenBatch}
               onTemplateResolved={handleTemplateResolved}
-              onUnregistered={canCreateLotsAndTemplates(currentUser.role) ? (code) => handleOpenCreateBatch(code, '', code) : undefined}
+              onUnregistered={canCreateLotsAndTemplates(currentUser.role) ? askUnknownCode : undefined}
               onOpenTeam={() => requestTab('users')}
               showTeamCards={!isSuperAdmin(currentUser.role)}
               attentionPageSize={isSuperAdmin(currentUser.role) ? 5 : undefined}
@@ -395,7 +409,12 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'builder' && isAdminRole(currentUser.role) && (
-            <AdminSheetBuilder readOnly={!canCreateLotsAndTemplates(currentUser.role)} />
+            <AdminSheetBuilder
+              readOnly={!canCreateLotsAndTemplates(currentUser.role)}
+              backToListKey={templatesNavKey}
+              newPartNo={templatePart}
+              onNewPartUsed={() => setTemplatePart('')}
+            />
           )}
 
           {activeTab === 'users' && isAdminRole(currentUser.role) && (
@@ -419,6 +438,36 @@ export const App: React.FC = () => {
           )}
         </main>
       </div>
+
+      {unknownCode && (
+        <>
+          <div className="modal-bg" />
+          <div className="modal cd-modal" role="dialog" aria-modal="true" aria-label="No such code">
+            <div className="modal-h"><h3>No such code</h3></div>
+            <div className="modal-b">
+              <p><b className="mono">{unknownCode}</b> is not registered. There is no lot or template for it yet.</p>
+              <p>What would you like to create?</p>
+            </div>
+            <div className="modal-f end">
+              <button type="button" className="btn" onClick={() => setUnknownCode(null)}>Cancel</button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => { const c = unknownCode; setUnknownCode(null); setTemplatePart(c); requestTab('builder'); }}
+              >
+                Create template
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => { const c = unknownCode; setUnknownCode(null); handleOpenCreateBatch(c, '', c); }}
+              >
+                Create lot
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* CreateBatchModal — opens when an unregistered barcode is scanned */}
       {isCreateBatchOpen && (
