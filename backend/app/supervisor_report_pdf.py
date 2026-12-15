@@ -122,8 +122,9 @@ DEC_LABEL = {"Approved": "Conditionally OK"}
 
 
 def _changes_table(lot: dict, parts: list, title_of: dict, width: float) -> List[Any]:
-    """Every check the supervisor changed from the operator's answer: item, check, both answers, the item's
-    decision and the supervisor's remark. Empty when nothing was changed."""
+    """Every bad part item the supervisor decided, and every check they changed: one row per check changed from
+    the operator's answer, or still Not OK on a decided item (e.g. Conditionally OK with no check changed),
+    with both answers, the item's decision and the supervisor's remark. Empty when there is nothing to show."""
     svd = lot.get("svd") or {}
     remarks = lot.get("cRemarks") or {}
     rows = []
@@ -133,12 +134,17 @@ def _changes_table(lot: dict, parts: list, title_of: dict, width: float) -> List
         op_ng = [n["id"] for n in p.get("ng", [])] if p.get("r") == "NG" else []
         sup_ng = (svd.get(str(k)) or {}).get("ng", op_ng) if str(k) in svd else op_ng
         d = p.get("disp") if p.get("r") == "NG" else (svd.get(str(k)) or {}).get("d")
-        for cid in sorted(set(op_ng) ^ set(sup_ng), key=lambda x: (len(str(x)), str(x))):
+        shown = set(op_ng) ^ set(sup_ng)
+        if d:
+            shown |= set(sup_ng)  # checks still Not OK on a decided item
+        for cid in sorted(shown, key=lambda x: (len(str(x)), str(x))):
             was_no = cid in op_ng
+            is_no = cid in sup_ng
+            kept = " (kept)" if was_no == is_no else ""
             rows.append([
                 Paragraph(f"<b>{k + 1}</b>", S_TXT), Paragraph(esc(title_of.get(cid, cid)), S_TXT),
                 Paragraph(f'<font color="{(NG_C if was_no else OK_C).hexval()}"><b>{"Not OK" if was_no else "OK"}</b></font>', S_TXT),
-                Paragraph(f'<font color="{(OK_C if was_no else NG_C).hexval()}"><b>{"OK" if was_no else "Not OK"}</b></font>', S_TXT),
+                Paragraph(f'<font color="{(NG_C if is_no else OK_C).hexval()}"><b>{"Not OK" if is_no else "OK"}</b></font>{kept}', S_TXT),
                 Paragraph(esc(DEC_LABEL.get(d, d) if d else "Not decided"), S_TXT),
                 Paragraph(esc((remarks.get(str(k)) or {}).get(cid) or "—"), S_SMALL),
             ])
@@ -149,7 +155,7 @@ def _changes_table(lot: dict, parts: list, title_of: dict, width: float) -> List
                                         width - 18 * mm - width * 0.22 - 20 * mm - 22 * mm - 30 * mm],
               repeatRows=1, hAlign="LEFT")
     t.setStyle(_base_style())
-    return _section(f"Checks changed by the supervisor ({len(rows)})") + [t]
+    return _section(f"Bad part items and supervisor changes ({len(rows)})") + [t]
 
 
 EFFECT = {"Approved": "Changed to good", "Rejected": "Confirmed bad", "On hold": "Held for later decision"}

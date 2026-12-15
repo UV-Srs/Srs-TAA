@@ -13,7 +13,7 @@ from backend.app.models import (
 )
 from backend.app.schemas import (
     InspectionBatchResponse, InspectionBatchDetail, CellResponseItem, AttachmentResponse,
-    HoldReleaseRequest, OperatorLotsPage
+    HoldReleaseRequest, OperatorLotsPage, LotStartRequest
 )
 from backend.app.auth import get_current_user, require_any_authenticated, ADMIN_ROLES
 from backend.app.config import UPLOAD_DIR, MAX_UPLOAD_MB
@@ -21,7 +21,7 @@ from backend.app.upload_security import detect_image_type, sign_upload_url
 from backend.app.notifications import check_overdue_holds, send_notification
 from backend.app.audit import log_audit
 from backend.app.live_sync import notify_live
-from backend.app import quota, lot_claim
+from backend.app import quota, lot_claim, lot_start
 from backend.app.supervisor_workspace import get_review, spot_check_progress
 from backend.app.dashboard import IST
 
@@ -207,6 +207,19 @@ def get_batch_detail(
     resp = format_batch_response(batch)
     resp["cell_responses"] = cells
     return resp
+
+@router.post("/start")
+def start_lot_from_barcode(
+    payload: LotStartRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Operator: create the lot for a scanned lot barcode, with the number of parts in the lot, and open it.
+    If the lot already exists (scanned again, or another device was quicker) that lot is opened instead."""
+    batch, created = lot_start.start_lot(db, current_user, payload.code, payload.lot_quantity)
+    if created:
+        notify_live("BATCH_CREATED", {"batch_id": batch.batch_id, "sheet_id": batch.sheet_id, "lot_number": batch.lot_number})
+    return {"batch_id": batch.batch_id, "created": created, "lot_number": batch.lot_number}
 
 @router.post("/{batch_id}/open")
 def open_batch_workflow(

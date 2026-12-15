@@ -192,7 +192,7 @@ def test_admin_is_not_limited_when_working_on_lots(env):
     h = env.hdr("adm1")
     for n in (1, 2, 3, 4):
         assert env.client.post(f"/api/batches/{n}/open", headers=h).status_code == 200
-    assert env.client.get("/api/quota/me", headers=h).json()["action"] == "CREATE"
+    assert env.client.get("/api/quota/me", headers=h).json()["action"] is None   # no lots to create, no meter
 
 
 def test_each_user_has_their_own_two_lots(env):

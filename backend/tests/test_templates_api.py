@@ -27,7 +27,9 @@ def row(name, kind="pf", role="operator", **over):
 
 def sheet_body(items, sheet_id=None, **over):
     sid = sheet_id or f"T-{uuid.uuid4().hex[:10]}"
-    body = {"sheet_id": sid, "document_title": f"Test {sid}", "part_no": f"PN-{sid}", "part_category": "MAIN PART",
+    # Part numbers are exactly 11 letters and digits (characters 6 to 16 of a lot barcode).
+    body = {"sheet_id": sid, "document_title": f"Test {sid}", "part_no": uuid.uuid4().hex[:11].upper(),
+            "part_category": "MAIN PART",
             "control_items": items}
     body.update(over)
     return body
@@ -65,9 +67,10 @@ def as_payload(item, **over):
 
 
 def record_cells(client, operator, admin, sheet, values):
-    """Creates a batch and saves operator cells. values: list of (item, column, value)."""
-    b = client.post("/api/admin/batches", json={"sheet_id": sheet["sheet_id"], "lot_number": f"L-{uuid.uuid4().hex[:6]}",
-                                                "lot_quantity": 3}, headers=admin)
+    """The operator starts a lot (scans a new lot barcode for the part) and saves cells.
+    values: list of (item, column, value)."""
+    code = uuid.uuid4().hex[:5].upper() + sheet["part_no"] + uuid.uuid4().hex[:9].upper()
+    b = client.post("/api/batches/start", json={"code": code, "lot_quantity": 3}, headers=operator)
     assert b.status_code == 200, b.text
     bid = b.json()["batch_id"]
     for item, col, val in values:
@@ -273,7 +276,8 @@ def test_sheet_level_validation(client, admin):
 
     assert any(p == ("document_title",) for p, _ in errors_of(post(document_title="  ")))
     assert any(p == ("part_category",) for p, _ in errors_of(post(part_category="OTHER")))
-    assert any(p == ("part_no",) for p, _ in errors_of(post(part_no="p" * 101)))
+    for bad in ("p" * 101, "PN-1", "1234567890", "123456789012", "18569M75T3-", "18569 M75T3", "", None):
+        assert any(p == ("part_no",) for p, _ in errors_of(post(part_no=bad))), bad
     assert any(p == ("sheet_id",) for p, _ in errors_of(post(sheet_id="has space")))
     assert any(p == ("sheet_id",) for p, _ in errors_of(post(sheet_id="x" * 65)))
     assert any(p == ("sheet_id",) for p, _ in errors_of(post(sheet_id="   ")))
@@ -305,6 +309,12 @@ def test_validation_does_not_block_reading_or_resaving_legacy_rows(client, admin
     # A text-style row with no sample columns is allowed (only tick / numeric rows need samples).
     sheet = make_sheet([row("Note", "pf", row_mode="STANDARD_INPUT", html_input_type="text", sample_columns=[])])
     assert put(client, admin, sheet, [as_payload(sheet["control_items"][0])]).status_code == 200
+
+
+def test_part_number_is_saved_in_capitals(client, admin, make_sheet):
+    part = "a" + uuid.uuid4().hex[:10]                            # 11 characters, at least one letter
+    sheet = make_sheet([row("A", "pf")], part_no=f"  {part}  ")
+    assert sheet["part_no"] == part.upper()
 
 
 def test_duplicate_part_number_still_rejected(client, admin, make_sheet):
@@ -350,49 +360,43 @@ def test_supervisor_and_operator_screens_read_saved_template(client, admin, oper
     assert [i["t"] for i in ws["items"]] == ["Label"]
 
 
-# ── Rules: spot checks, lot size, samples per lot, frequency ─────────────────────────────────────────
+# ── Rules: spot checks, max quantity in a lot, samples per lot, frequency ────────────────────────────
 
 def test_rules_default_for_a_new_template(client, admin, make_sheet):
     sheet = make_sheet([row("Surface")])
-    assert (sheet["spot_check_count"], sheet["lot_size"], sheet["samples_per_lot"], sheet["frequency"]) == (3, 250, None, None)
+    assert (sheet["spot_check_count"], sheet["max_lot_quantity"], sheet["samples_per_lot"], sheet["frequency"])         == (3, 5000, None, None)
 
 
 def test_rules_are_saved_and_updated(client, admin, make_sheet):
-    sheet = make_sheet([row("Surface")], spot_check_count=5, lot_size=300, samples_per_lot=10,
+    sheet = make_sheet([row("Surface")], spot_check_count=5, max_lot_quantity=100000, samples_per_lot=10,
                        frequency="  Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10).  ")
     got = client.get(f"/api/admin/sheets/{sheet['sheet_id']}", headers=admin).json()
-    assert (got["spot_check_count"], got["lot_size"], got["samples_per_lot"]) == (5, 300, 10)
+    assert (got["spot_check_count"], got["max_lot_quantity"], got["samples_per_lot"]) == (5, 100000, 10)
     assert got["frequency"] == "Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10)."
     body = {k: got[k] for k in ("sheet_id", "document_title", "part_no", "part_category")}
     body.update(control_items=[as_payload(i) for i in got["control_items"]],
-                spot_check_count=2, lot_size=120, samples_per_lot=None, frequency="")
+                spot_check_count=2, max_lot_quantity=1, samples_per_lot=None, frequency="")
     r = client.put(f"/api/admin/sheets/{sheet['sheet_id']}", json=body, headers=admin)
     assert r.status_code == 200, r.text
     j = r.json()
-    assert (j["spot_check_count"], j["lot_size"], j["samples_per_lot"], j["frequency"]) == (2, 120, None, None)
+    assert (j["spot_check_count"], j["max_lot_quantity"], j["samples_per_lot"], j["frequency"]) == (2, 1, None, None)
 
 
-@pytest.mark.parametrize("field,value", [("lot_size", 0), ("lot_size", 5001), ("samples_per_lot", 0),
+def test_operator_quantity_is_limited_by_the_template_maximum(client, admin, operator, make_sheet):
+    sheet = make_sheet([row("Surface")], max_lot_quantity=40)
+    code = uuid.uuid4().hex[:5].upper() + sheet["part_no"] + uuid.uuid4().hex[:9].upper()
+    scan = client.get(f"/api/qr/resolve/{code}", headers=operator)
+    assert scan.status_code == 200 and scan.json()["type"] == "NEW_LOT"
+    assert scan.json()["data"]["max_lot_quantity"] == 40
+    assert client.post("/api/batches/start", json={"code": code, "lot_quantity": 41}, headers=operator).status_code == 422
+    r = client.post("/api/batches/start", json={"code": code, "lot_quantity": 40}, headers=operator)
+    assert r.status_code == 200 and r.json()["created"] is True and r.json()["lot_number"] == code
+
+
+@pytest.mark.parametrize("field,value", [("max_lot_quantity", 0), ("max_lot_quantity", 100001),
+                                         ("max_lot_quantity", "many"), ("samples_per_lot", 0),
                                          ("samples_per_lot", 51), ("spot_check_count", 0), ("spot_check_count", 51)])
 def test_rules_out_of_range_are_refused(client, admin, field, value):
     r = client.post("/api/admin/sheets", json=sheet_body([row("Surface")], **{field: value}), headers=admin)
     assert r.status_code == 422, r.text
 
-
-@pytest.mark.parametrize("code", ["", " ", "     ", "\t \n"])
-def test_lot_number_cannot_be_blank_or_only_spaces(client, admin, make_sheet, code):
-    sheet = make_sheet([row("Visual")])
-    r = client.post("/api/admin/batches", json={"sheet_id": sheet["sheet_id"], "lot_number": code, "lot_quantity": 3},
-                    headers=admin)
-    assert r.status_code == 422 and "blank" in r.json()["detail"], r.text
-    r = client.post("/api/admin/batches/quick-register", headers=admin,
-                    json={"code": code, "sheet_id": sheet["sheet_id"], "product_name": "P", "line_name": "L1",
-                          "lot_quantity": 3})
-    assert r.status_code == 422 and "blank" in r.json()["detail"], r.text
-
-
-def test_lot_number_is_trimmed(client, admin, make_sheet):
-    sheet = make_sheet([row("Visual")])
-    r = client.post("/api/admin/batches", json={"sheet_id": sheet["sheet_id"], "lot_number": "  LOT-77  ",
-                                                "lot_quantity": 3}, headers=admin)
-    assert r.status_code == 200 and r.json()["lot_number"] == "LOT-77", r.text

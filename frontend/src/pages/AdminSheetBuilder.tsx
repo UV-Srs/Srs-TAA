@@ -9,7 +9,7 @@ import { TemplateEditor } from '../components/templates/TemplateEditor';
 import { ConfirmDialog } from '../components/templates/ui';
 import '../admin/templates.css';
 import {
-  applyKind, blankTemplate, createItem, duplicateItem, generateSheetId, mapServerErrors, moveWithinSection, standardItems,
+  applyKind, blankTemplate, createItem, duplicateItem, generateSheetId, mapServerErrors, moveWithinSection, partNoFromInput, standardItems,
   snapshot, toDraft, toPayload, validate, withServerErrors,
   type CheckKind, type DraftItem, type DraftTemplate, type FieldErrors, type Section, type ServerErrors,
 } from '../components/templates/templateModel';
@@ -27,9 +27,14 @@ type Banner = { type: 'success' | 'error'; text: string; kind?: 'validation' } |
 interface AdminSheetBuilderProps {
   /** View only (Super Admin): no New template, no editing, no saving. */
   readOnly?: boolean;
+  /** "Create template" after scanning a part with no template: open a new template with this part number
+   *  (or that part's template, if one was created meanwhile). `n` changes on every request. */
+  startWithPart?: { part: string; n: number } | null;
+  /** Called once startWithPart has been taken, so it isn't repeated when the page opens again. */
+  onStartHandled?: () => void;
 }
 
-export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false }) => {
+export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false, startWithPart, onStartHandled }) => {
   // The table reloads its page when this changes (after a save).
   const [listKey, setListKey] = useState(0);
   // Lots that use the open template (from its table row): how many, and how many have inspection data.
@@ -88,7 +93,7 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
   const openBlank = useCallback((partNo = '') => {
     // A new template starts empty: no operator checks and no supervisor dimensions.
     const d = blankTemplate();
-    d.part_no = partNo;
+    d.part_no = partNoFromInput(partNo);  // a scanned lot barcode keeps only its part number
     // The Sheet ID is always random. It is not derived from the part number. (A clash is very unlikely;
     // the server refuses one and a new ID is drawn on save.)
     d.sheet_id = generateSheetId([]);
@@ -306,11 +311,12 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
   };
 
   // ── Scan ─────────────────────────────────────────────────────────────────
-  const handlePartScanned = async (code: string) => {
-    const part = code.trim();
+  // `confirmed`: leaving unsaved changes was already agreed to (the "Create template" button after a scan).
+  const handlePartScanned = async (code: string, confirmed = false) => {
+    const part = partNoFromInput(code.trim()).trim();  // a scanned lot barcode gives its part number
     const row = await findByPartNo(part);
     const existing = row ? await fetchSheet(row.sheet_id).catch(() => null) : null;
-    guard(() => {
+    (confirmed ? (action: () => void) => action() : guard)(() => {
       setView('edit');
       if (existing && row) {
         open(existing);
@@ -322,6 +328,15 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
       }
     });
   };
+
+  // "Create template" from a scan (App already asked about unsaved changes before coming here).
+  useEffect(() => {
+    if (!startWithPart || readOnly) return;
+    onStartHandled?.();
+    setUsageInfo(null);
+    void handlePartScanned(startWithPart.part, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startWithPart?.n]);
 
   /** Back to the table. The open draft is dropped so nothing counts as unsaved. */
   const backToList = () => guard(() => {

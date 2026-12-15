@@ -2,16 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Camera, Search, ArrowRight, CheckCircle2, AlertCircle, Barcode } from 'lucide-react';
 import { resolveQR } from '../api';
 import { User, QRResolveResult } from '../types';
-import { OnTheFlyRegisterModal } from './OnTheFlyRegisterModal';
 import { TFTScannerModal } from './TFTScannerModal';
 import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
-import { canCreateLotsAndTemplates, isSuperAdmin, isLotMissingError, lotNotCreatedMessage } from '../lib/roles';
+import { isSuperAdmin, isLotMissingError, lotNotCreatedMessage, scanErrorMessage } from '../lib/roles';
+import { missingTemplatePart, requestCreateTemplate } from '../lib/createTemplate';
 
 interface UniversalScanBarProps {
   currentUser: User;
   onBatchResolved: (batchId: number) => void;
-  onTemplateResolved?: (sheetId: string) => void;
-  onRequestCreateBatch?: (code: string) => void;
+  /** A template, or (operator) a new lot barcode (type NEW_LOT): the full scan result is passed on. */
+  onTemplateResolved?: (sheetId: string, res: QRResolveResult) => void;
   /**
    * 'bar' = slim full-width strip (default). 'hero' = large scan card used on the operator home.
    * 'listener' = no visible bar; keeps the hardware-scanner (keyboard wedge) listener active and shows a toast.
@@ -23,14 +23,17 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
   currentUser,
   onBatchResolved,
   onTemplateResolved,
-  onRequestCreateBatch,
   variant = 'bar',
 }) => {
   const [scanInput, setScanInput] = useState<string>('');
-  const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+  // `part`: Admin scanned a lot barcode whose part has no template; the message offers "Create template".
+  const [feedback, setFeedback] = useState<{ text: string; isError: boolean; part?: string | null } | null>(null);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const hideLater = (ms: number) => {
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setFeedback(null), ms);
+  };
   const [isResolving, setIsResolving] = useState<boolean>(false);
-  const [unregisteredCode, setUnregisteredCode] = useState<string | null>(null);
-  const [isRegisterModalOpen, setIsRegisterModalOpen] = useState<boolean>(false);
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState<boolean>(false);
 
   const wedgeBufferRef = useRef<string>('');
@@ -78,53 +81,30 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
 
       const res = await resolveQR(cleanRaw);
       setFeedback({
-        text: `Loaded ${cleanRaw}`,
+        text: res.type === 'NEW_LOT' ? `New lot ${cleanRaw}` : `Loaded ${cleanRaw}`,
         isError: false,
       });
 
       // Clear feedback after 4 seconds
-      setTimeout(() => setFeedback(null), 4000);
+      hideLater(4000);
 
       if (res.batch_id) {
         onBatchResolved(res.batch_id);
       } else if (res.sheet_id && onTemplateResolved) {
-        onTemplateResolved(res.sheet_id);
+        onTemplateResolved(res.sheet_id, res);
       }
     } catch (err: any) {
-      const errStr = err.message || '';
       // Super Admin: a code with no lot (unknown, or a template without a lot) just says so.
       if (isSuperAdmin(currentUser.role) && isLotMissingError(err)) {
         setFeedback({ text: lotNotCreatedMessage(cleanRaw), isError: true });
         // The pop-up for hardware scans (listener) goes away by itself.
-        if (variant === 'listener') setTimeout(() => setFeedback(null), 5000);
+        if (variant === 'listener') hideLater(5000);
         return;
       }
-      if (errStr.includes('NOT_REGISTERED') || errStr.includes("isn't registered") || errStr.includes('404')) {
-        let codeOnly = cleanRaw;
-        try {
-          const match = cleanRaw.match(/B-?(\d{4,6})/i) || cleanRaw.match(/TAA-([A-Za-z0-9-]+)/);
-          if (match) codeOnly = match[0];
-        } catch {}
-
-        if (canCreateLotsAndTemplates(currentUser.role)) {
-          if (onRequestCreateBatch) {
-            onRequestCreateBatch(codeOnly);
-          } else {
-            setUnregisteredCode(codeOnly);
-            setIsRegisterModalOpen(true);
-          }
-        } else {
-          setFeedback({
-            text: `Batch "${codeOnly}" is not registered. Please ask an Admin to register this lot.`,
-            isError: true,
-          });
-        }
-      } else {
-        setFeedback({
-          text: err.message || 'Could not find checksheet for this code.',
-          isError: true,
-        });
-      }
+      const part = missingTemplatePart(err, currentUser.role);
+      setFeedback({ text: scanErrorMessage(err, cleanRaw, currentUser.role), isError: true, part });
+      // The pop-up for hardware scans (listener) goes away by itself (later when it has a button to press).
+      if (variant === 'listener') hideLater(part ? 15000 : 6000);
     } finally {
       setIsResolving(false);
     }
@@ -156,6 +136,12 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
     handleProcessCode(scanInput);
     setScanInput('');
   };
+
+  const createTemplateButton = (part: string, cls: string) => (
+    <button type="button" className={cls} onClick={() => { setFeedback(null); requestCreateTemplate(part); }}>
+      Create template
+    </button>
+  );
 
   // Status pill for the hero card: resolving > feedback > idle
   const heroStatus = isResolving
@@ -240,6 +226,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           }`}
         >
           {isResolving ? 'Opening scanned lot…' : feedback?.text}
+          {!isResolving && feedback?.part && createTemplateButton(feedback.part, 'ml-3 px-3 py-1 rounded-lg bg-white text-red-700 font-semibold hover:bg-red-50')}
         </div>
       )}
       {variant === 'listener' ? null : variant === 'hero' ? heroCard : (
@@ -295,6 +282,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>{feedback.text}</span>
+              {feedback.part && createTemplateButton(feedback.part, 'ml-2 px-2 py-0.5 rounded-md bg-[var(--primary)] text-[var(--on-primary)] font-semibold')}
             </div>
           ) : (
             <div className="hidden sm:flex items-center gap-2 text-[var(--muted)] text-[12px]">
@@ -304,21 +292,6 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
           )}
         </div>
       </div>
-      )}
-
-      {/* Admin On-The-Fly Registration Modal */}
-      {unregisteredCode && (
-        <OnTheFlyRegisterModal
-          isOpen={isRegisterModalOpen}
-          unregisteredCode={unregisteredCode}
-          onClose={() => {
-            setIsRegisterModalOpen(false);
-            setUnregisteredCode(null);
-          }}
-          onRegistered={(newBatchId) => {
-            onBatchResolved(newBatchId);
-          }}
-        />
       )}
 
       {/* Photo scan: the device's camera app, or a file picker on a PC (used by both variants) */}
@@ -341,14 +314,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
         onClose={() => setIsCameraScannerOpen(false)}
         onResolved={(res) => {
           if (res.batch_id) onBatchResolved(res.batch_id);
-          else if (res.sheet_id && onTemplateResolved) onTemplateResolved(res.sheet_id);
-        }}
-        onScanError={(code, err) => {
-          const isNotFound = typeof err?.message === 'string' && (err.message.includes("isn't registered") || err.message.includes('NOT_REGISTERED'));
-          if (isNotFound && canCreateLotsAndTemplates(currentUser.role) && onRequestCreateBatch) {
-            setIsCameraScannerOpen(false);
-            onRequestCreateBatch(code);
-          }
+          else if (res.sheet_id && onTemplateResolved) onTemplateResolved(res.sheet_id, res);
         }}
       />
     </div>

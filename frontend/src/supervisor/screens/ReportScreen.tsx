@@ -35,16 +35,19 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
   L.parts.forEach((_p, i) => { const d = itemDecision(L, i); if (d) cnt[d]++; });
   // parts has one entry per item of the lot (1..qty), as in the prototype.
   const nIt = L.parts.length;
-  // Every check the supervisor changed from the operator's answer, with the item's decision and the remark.
+  // Every bad part item the supervisor decided, and every check they changed: one row per check that was
+  // changed from the operator's answer, or is still Not OK on a decided item (e.g. Conditionally OK with
+  // no check changed), with the item's decision and the remark.
   const changes = L.parts.flatMap((p, k) => {
     if (!p) return [];
     const sup = effAns(L, k);
     const d = itemDecision(L, k);
     return ITEMS.flatMap((x) => {
       const opNo = p.r === 'NG' && p.ng.some((n) => n.id === x.id);
-      if (sup.has(x.id) === opNo) return [];
+      const supNo = sup.has(x.id);
+      if (supNo === opNo && !(d && supNo)) return [];
       return [{
-        k, id: x.id, title: x.t, opNo,
+        k, id: x.id, title: x.t, opNo, supNo,
         decision: d ? (d === 'Approved' ? 'Conditionally OK' : d) : 'Not decided',
         remark: L.cRemarks?.[String(k)]?.[x.id] ?? '',
       }];
@@ -283,7 +286,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
         </div>
         {changes.length > 0 && (
           <div className="card">
-            <h3>Checks changed by the supervisor ({changes.length})</h3>
+            <h3>Bad part items and supervisor changes ({changes.length})</h3>
             <div className="rb-scroll">
               <table className="rt chgtbl">
                 <thead>
@@ -295,7 +298,7 @@ export const ReportScreen: React.FC<{ ws: Workspace; c: SupervisorController; lo
                       <td className="c">{r.k + 1}</td>
                       <td><b>{r.title}</b></td>
                       <td className={`c ${r.opNo ? 'ng' : 'ok'}`}>{r.opNo ? 'Not OK' : 'OK'}</td>
-                      <td className={`c ${r.opNo ? 'ok' : 'ng'}`}>{r.opNo ? 'OK' : 'Not OK'}</td>
+                      <td className={`c ${r.supNo ? 'ng' : 'ok'}`}>{r.supNo ? 'Not OK' : 'OK'}{r.supNo === r.opNo ? ' (kept)' : ''}</td>
                       <td className="c">{r.decision}</td>
                       <td className="ds">{r.remark || '—'}</td>
                     </tr>

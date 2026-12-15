@@ -19,7 +19,7 @@ def _create_user(client, super_admin, role="operator"):
     """Only the Super Admin can add team members."""
     username = _uniq("t")
     r = client.post("/api/admin/users", headers=super_admin, json={
-        "username": username, "full_name": f"Test {username}", "password": "Passw0rd!x", "role": role})
+        "username": username, "full_name": "Test User", "password": "Passw0rd!x", "role": role})
     assert r.status_code == 200, r.text
     return r.json()["user_id"], username
 

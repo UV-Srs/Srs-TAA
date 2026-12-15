@@ -20,7 +20,7 @@ from backend.app.db_base import Base
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = make_url(os.environ["TAA_TEST_DATABASE_URL"])
 APP_TABLES = set(Base.metadata.tables)
-HEAD = "0011"  # the newest migration; bump this when a new one is added
+HEAD = "0012"  # the newest migration; bump this when a new one is added
 
 
 @pytest.fixture
@@ -420,3 +420,40 @@ def test_0004_keeps_existing_data_and_backfills(scratch_db, monkeypatch):
     with engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM audit_logs")).scalar() == 2
         assert c.execute(text("SELECT count(*) FROM in_app_notifications")).scalar() == 3
+
+
+def test_0012_renames_duplicate_lot_numbers_and_makes_them_unique(scratch_db, monkeypatch):
+    url = scratch_db()
+    run_alembic(monkeypatch, url, "upgrade", "0011")
+    engine = create_engine(url)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO sheet_templates (sheet_id, document_title, qr_code_value, barcode_value, is_default) "
+                       "VALUES ('S1','T','q','b',false)"))
+        # LOT-1 three times (one with other case and spaces), LOT-1-2 already taken, LOT-9 once.
+        for batch_id, number, created in ((1, "LOT-1", "2026-01-01"), (2, " lot-1 ", "2026-01-02"),
+                                          (3, "LOT-1-2", "2026-01-03"), (4, "LOT-1", "2026-01-04"),
+                                          (5, "LOT-9", "2026-01-05")):
+            c.execute(text("INSERT INTO inspection_batches (batch_id, sheet_id, lot_number, status, round, created_at) "
+                           "VALUES (:i, 'S1', :n, 'CREATED_PENDING_OPERATOR', 1, :d)"),
+                      {"i": batch_id, "n": number, "d": created})
+
+    run_alembic(monkeypatch, url, "upgrade", "0012")
+    assert mc.current_revision(engine) == "0012"
+    with engine.connect() as c:
+        numbers = dict(c.execute(text("SELECT batch_id, lot_number FROM inspection_batches")).all())
+        # the oldest keeps its number; later copies get the next free -N
+        assert numbers == {1: "LOT-1", 2: "lot-1-3", 3: "LOT-1-2", 4: "LOT-1-4", 5: "LOT-9"}
+        renamed = c.execute(text("SELECT batch_id FROM audit_logs WHERE action_type='LOT_NUMBER_RENAMED' ORDER BY 1")).scalars().all()
+        assert renamed == [2, 4]
+        assert c.execute(text("SELECT max_lot_quantity FROM sheet_templates")).scalar() == 5000
+
+    from sqlalchemy.exc import IntegrityError
+    with pytest.raises(IntegrityError) as err:                        # a second LOT-9 is refused by the database
+        with engine.begin() as c:
+            c.execute(text("INSERT INTO inspection_batches (batch_id, sheet_id, lot_number, status, round) "
+                           "VALUES (99, 'S1', 'LOT-9', 'CREATED_PENDING_OPERATOR', 1)"))
+    assert "ix_inspection_batches_lot_number" in str(err.value)
+
+    run_alembic(monkeypatch, url, "downgrade", "0011")
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM inspection_batches")).scalar() == 5

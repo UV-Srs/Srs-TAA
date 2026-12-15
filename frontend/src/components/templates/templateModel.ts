@@ -28,7 +28,9 @@ export interface DraftTemplate {
   part_category: string;
   /** Rules (kept as text while typing): measured spot checks the supervisor must do per lot. */
   spot_check_count: string;
-  /** Rules: standard parts per lot, pre-filled when a batch is created. */
+  /** Rules: the most parts an operator may enter as a lot's quantity (1 to MAX_LOT_QUANTITY_LIMIT). */
+  max_lot_quantity: string;
+  /** Old "standard lot size": no longer shown; kept so saving a template does not change it. */
   lot_size: string;
   /** Rules: sample parts measured for every supervisor dimension ('' = each dimension keeps its own count). */
   samples_per_lot: string;
@@ -178,6 +180,23 @@ export function moveWithinSection(items: DraftItem[], uid: string, dir: -1 | 1):
 
 export const SPOT_COUNT_MAX = 50;
 export const LOT_SIZE_MAX = 5000;
+/** Highest "max quantity allowed in lot" an Admin can set, and the value a new template starts with. */
+export const MAX_LOT_QUANTITY_LIMIT = 100000;
+export const DEFAULT_MAX_LOT_QUANTITY = 5000;
+/** Part number: exactly 11 letters and digits (characters 6 to 16 of every lot barcode for the part). */
+export const PART_NO_LENGTH = 11;
+export const PART_NO_RE = /^[A-Za-z0-9]{11}$/;
+const LOT_BARCODE_RE = /^[A-Z0-9]{25}$/;
+
+/**
+ * What the part number box keeps from typed or scanned text: capitals, and when a whole 25-character lot
+ * barcode is scanned or pasted, only its part number (characters 6 to 16).
+ */
+export function partNoFromInput(raw: string): string {
+  const up = String(raw ?? '').toUpperCase();
+  const compact = up.replace(/\s+/g, '');
+  return LOT_BARCODE_RE.test(compact) ? compact.slice(5, 16) : up;
+}
 /** Frequency a template starts with (Rules), editable. */
 export const DEFAULT_FREQUENCY = 'Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10).';
 
@@ -201,7 +220,8 @@ export function blankTemplate(): DraftTemplate {
   return {
     sheet_id: '', document_title: '', part_no: '', part_name: '', model_name: '',
     vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: '3',
-    lot_size: '250', samples_per_lot: '', frequency: DEFAULT_FREQUENCY, items: [],
+    max_lot_quantity: String(DEFAULT_MAX_LOT_QUANTITY), lot_size: '250', samples_per_lot: '',
+    frequency: DEFAULT_FREQUENCY, items: [],
   };
 }
 
@@ -229,6 +249,7 @@ export function toDraft(s: SheetTemplate): DraftTemplate {
     customer_name: s.customer_name || '',
     part_category: s.part_category || 'MAIN PART',
     spot_check_count: String(s.spot_check_count ?? 3),
+    max_lot_quantity: String(s.max_lot_quantity ?? DEFAULT_MAX_LOT_QUANTITY),
     lot_size: String(s.lot_size ?? 250),
     samples_per_lot: s.samples_per_lot != null ? String(s.samples_per_lot) : '',
     frequency: s.frequency || DEFAULT_FREQUENCY,
@@ -241,13 +262,14 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
   return {
     sheet_id: d.sheet_id.trim(),
     document_title: d.document_title.trim(),
-    part_no: d.part_no.trim(),
+    part_no: d.part_no.trim().toUpperCase(),
     part_name: d.part_name.trim(),
     model_name: d.model_name.trim(),
     vendor_name: d.vendor_name.trim(),
     customer_name: d.customer_name.trim(),
     part_category: d.part_category,
     spot_check_count: parseSpotCount(d.spot_check_count) ?? 3,
+    max_lot_quantity: parseWhole(d.max_lot_quantity, 1, MAX_LOT_QUANTITY_LIMIT) ?? DEFAULT_MAX_LOT_QUANTITY,
     lot_size: parseWhole(d.lot_size, 1, LOT_SIZE_MAX) ?? 250,
     samples_per_lot: parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX),
     frequency: d.frequency.trim() || null,
@@ -302,9 +324,10 @@ export function validate(d: DraftTemplate, isNew: boolean): ValidationResult {
   }
   if (!d.document_title.trim()) basic.document_title = 'Enter a template name.';
   if (!d.part_no.trim()) basic.part_no = 'Enter a part number.';
+  else if (!PART_NO_RE.test(d.part_no.trim())) basic.part_no = `Enter exactly ${PART_NO_LENGTH} letters and digits, e.g. 18569M75T30 (no spaces or dashes).`;
   if (!d.part_name.trim()) basic.part_name = 'Enter a part name.';
   if (parseSpotCount(d.spot_check_count) === null) basic.spot_check_count = `Enter a whole number from 1 to ${SPOT_COUNT_MAX}.`;
-  if (parseWhole(d.lot_size, 1, LOT_SIZE_MAX) === null) basic.lot_size = `Enter a whole number from 1 to ${LOT_SIZE_MAX}.`;
+  if (parseWhole(d.max_lot_quantity, 1, MAX_LOT_QUANTITY_LIMIT) === null) basic.max_lot_quantity = `Enter a whole number from 1 to ${MAX_LOT_QUANTITY_LIMIT}.`;
   if (d.samples_per_lot.trim() && parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX) === null) basic.samples_per_lot = `Enter a whole number from ${SAMPLE_MIN} to ${SAMPLE_MAX}, or leave it empty.`;
   if (d.frequency.length > 500) basic.frequency = 'Keep it under 500 characters.';
 
@@ -357,7 +380,7 @@ const ITEM_FIELD_TO_UI: Record<string, string> = {
   assigned_role: 'kind',
 };
 
-const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category', 'spot_check_count', 'lot_size', 'samples_per_lot', 'frequency'];
+const BASIC_FIELDS = ['sheet_id', 'document_title', 'part_no', 'part_name', 'model_name', 'vendor_name', 'customer_name', 'part_category', 'spot_check_count', 'max_lot_quantity', 'samples_per_lot', 'frequency'];
 
 /** "Value error, must not be empty" → "Must not be empty". */
 export const tidyMessage = (msg: string): string => {

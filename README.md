@@ -41,7 +41,7 @@ Srs-TAA/
 │   │   ├── export_pdf.py / export_excel.py / checksheet_report.py
 │   │   └── routes/           # auth, admin, batch, operator, supervisor, qr, sync, notification
 │   ├── tests/                # API tests and migration tests (need a disposable test database)
-│   └── uploads/              # Photo evidence + pending-scan store (created at runtime)
+│   └── uploads/              # Photo evidence (created at runtime)
 └── frontend/
     ├── package.json
     ├── vite.config.ts        # Dev server on :5173, proxies /api and /uploads to :8000
@@ -188,7 +188,7 @@ docker rm -f taa-test-pg
 | `RATE_LIMIT_MODE` | `log` | `log` records over-limit requests; `enforce` blocks them with HTTP 429 |
 | `RATE_LIMIT_IP_PER_MIN` | `3000` | Ceiling for one address (an office sharing one IP needs it high) |
 | `RATE_LIMIT_ENABLED` | `true` | `false` switches the rate limits off (the sign-in lockout stays on) |
-| `RATE_LIMIT_<GROUP>` | see below | Limit per route group, as `requests/seconds`, several allowed: `RATE_LIMIT_SCAN=60/60,10/1`. Groups and defaults: `ANONYMOUS` 120/60, `READS` 300/60, `WRITES` 120/60, `SCAN` 60/60,10/1, `PENDING_SCAN` 60/60, `CELL` 300/60, `SUBMIT` 20/60, `UPLOAD` 20/60,200/86400, `EXPORT` 10/60, `ADMIN_WRITE` 30/60, `SYNC` 10/60 |
+| `RATE_LIMIT_<GROUP>` | see below | Limit per route group, as `requests/seconds`, several allowed: `RATE_LIMIT_SCAN=60/60,10/1`. Groups and defaults: `ANONYMOUS` 120/60, `READS` 300/60, `WRITES` 120/60, `SCAN` 60/60,10/1, `CELL` 300/60, `SUBMIT` 20/60, `UPLOAD` 20/60,200/86400, `EXPORT` 10/60, `ADMIN_WRITE` 30/60, `SYNC` 10/60 |
 | `LOGIN_MAX_FAILS` / `LOGIN_IP_MAX_FAILS` | `5` / `20` | Wrong passwords allowed per username+address / per address inside the window |
 | `LOGIN_WINDOW_SECONDS` | `900` | The window for the two numbers above (and for the admin alert) |
 | `LOGIN_LOCK_SECONDS` | `60,300,900` | Lock time after each repeat lockout (the last value repeats) |
@@ -197,7 +197,7 @@ docker rm -f taa-test-pg
 | `MAX_UPLOAD_MB` / `MAX_BODY_KB` | `10` / `1024` | Largest photo / largest ordinary request body |
 | `UPLOAD_URL_TTL_SECONDS` | `600` | How long a photo link stays valid |
 | `WS_MAX_CONNECTIONS_PER_USER` | `5` | Live-update connections per user |
-| `LOT_SCAN_LIMIT` / `LOT_CREATE_LIMIT` | `50` / `50` | Different lots an operator or supervisor may open per day / an admin may create per day |
+| `LOT_SCAN_LIMIT` | `50` | Different lots an operator or supervisor may open (or, for an operator, start) per day. (`LOT_CREATE_LIMIT` is no longer used: the Admin does not create lots.) |
 
 **Using PostgreSQL locally:** create the database first, then set `DB_TYPE=postgresql` and the `DB_*` values.
 
@@ -238,7 +238,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 
 **Rolling out the rate limits.** Start with `RATE_LIMIT_MODE=log` for about a week and look at the `RATE_LIMITED` rows in the audit log: those are the requests that would have been blocked. If real users appear there, raise the limit with the matching `RATE_LIMIT_<GROUP>` setting, then set `RATE_LIMIT_MODE=enforce`. Counters are kept in memory, so they reset when the app restarts; if you ever run several app processes, move them to Redis.
 
-**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (50) different lots per day, and each admin (and the Super Admin) can create `LOT_CREATE_LIMIT` (50) lots per day. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/50" (admins: "Lots created today"). Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
+**Daily lot quota.** Separate from the rate limits: each operator and supervisor can open `LOT_SCAN_LIMIT` (50) different lots per day; an operator starting a new lot uses one of these slots. A slot is used the first time a user opens a lot that day; opening the same lot again, a scan that finds nothing, and a supervisor viewing a finished lot cost nothing. Admins can open lots freely. The limit is enforced on the server wherever a lot is worked on, not only when it is scanned: saving a reading, uploading a photo, submitting, syncing offline edits and the older supervisor review calls all use a slot the first time they touch a lot the user has never opened (a lot they opened earlier, even on a previous day, is never charged again). Looking at a lot's sheet is free. The day resets at midnight India time. The header shows "Lots opened today 1/50". Going over returns HTTP 403 `LOT_QUOTA_EXCEEDED` and is logged as `QUOTA_EXCEEDED`; usage is kept in the `lot_quota_uses` table (migration 0009, run `alembic upgrade head`). There is no override yet.
 
 ## 5. Key Functional Features Implemented
 
@@ -269,9 +269,10 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 - Reference IFM template pre-loaded: `18351M62Q50-IFM` (*PIPE, PURGE LINE (RH)* for *YTA MC26 Fuel Line*).
 - Admin can create blank or custom sheets, configure row modes (`SERIAL_TICKBOX` vs `NUMERIC_SAMPLE`), set numeric min/max tolerances, and generate built-in QR codes (`TAA:SHEET:{id}`) and 1D Code128 barcodes.
 - Printable high-contrast label dialog for physical shop-floor placement (Admin Dashboard and Sheet Builder).
-- **Part number** and **Part name** are required when creating or editing a template.
+- **Part number** and **Part name** are required when creating or editing a template. The part number is exactly 11 letters and digits (e.g. `18569M75T30`, saved in capitals): it is characters 6 to 16 of every lot barcode for that part.
+- **Max quantity allowed in lot** is set per template in the Rules section (1 to 100000, default 5000). It is the most parts an operator can enter for a lot.
 - **Supervisor spot checks per lot** is set per sheet in the Rules tab (whole number 1 to 100; new sheets default to 5, sheets that existed before migration `0006` keep 3).
-- A lot started by scanning a template is named with the plain part number (no prefix) and its item count comes from the template's operator checks.
+- **Lots are created by operators, not the Admin.** Each lot has a 25-character lot barcode: 5 characters + the 11-character part number + 9 characters (e.g. `B4077`**`18569M75T30`**`191126C57`). The first scan of a lot barcode finds the template for the part number and asks the operator for the number of parts in the lot (required, 1 to the template's maximum); the lot is then created with the whole barcode as its lot number, in progress and owned by that operator (`POST /api/batches/start`). Scanning the same barcode again opens that lot. Lot numbers are unique (migration `0012`), so two devices scanning together still create one lot. The Admin lot-creation routes (`POST /api/admin/batches`, `/batches/quick-register`) return 403; the Admin's Lots page is a read-only list.
 
 ### 4. TFT Device Scanning & Rescan Rules
 - Supports wired USB HID and wireless Bluetooth scanners (instant `< 500 ms` keyboard wedge routing).
@@ -281,8 +282,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
 ### 5. Mobile Scanner & Live Scan Hand-off
 - Phones are detected automatically and get a dedicated **Mobile Scanner** page with camera scanning and a scan history.
 - A scan made on the phone is pushed over WebSocket to the same user's desktop session, which opens the matching batch and shows a confirmation toast.
-- **Unregistered barcodes:** scanning an unknown lot opens a **Create Batch** dialog on the desktop so the batch can be registered on the spot.
-- **Polling fallback:** when the WebSocket is not connected, the desktop picks up the latest scan from `GET /api/qr/pending-scan`.
+- **Lot barcode for a part with no template:** the operator sees "No template for part … Ask the Admin to create one." A new lot needs the network (the first scan of a lot barcode is checked on the server).
 
 ### 6. Operator Full-Sheet Completion Enforcement (FR-025A)
 - Operators cannot submit early: all required fields across all stages must be completed before submitting either `Approve` or `Reject`.
@@ -297,7 +297,7 @@ The API is protected in layers. Put it behind a reverse proxy (see `deploy/nginx
   - `Continue Rejection`: permanently finalizes entire lot as `REJECTED`.
 - The review screen has Previous / Next item buttons.
 - The operator checksheet has a single **✓ All OK** button; each check can then be set to Not OK. Answers are labelled OK / Not OK (stored as `Pass` / `Fail`).
-- **Checks changed by the supervisor:** on the Visual check cards the supervisor can flip any operator answer, in either direction. Each changed card needs its own **remark** (10 to 1000 characters) before the lot can be saved; the box folds into a short note once saved, and flipping the card back to the operator's answer deletes the remark. Approving a bad item reads as **Conditionally OK** (stored decision value stays `Approved`).
+- **Checks changed by the supervisor:** on the Visual check cards the supervisor can flip any operator answer, in either direction. Each changed card needs its own **remark** (10 to 1000 characters) before the lot can be saved; the box folds into a short note once saved, and flipping the card back to the operator's answer deletes the remark. Approving a bad item reads as **Conditionally OK** (stored decision value stays `Approved`). The report's **Bad part items and supervisor changes** table lists every changed check and every check still Not OK on a decided bad item (marked "kept"), so a Conditionally OK item shows up even when no check was changed.
 - The on-screen report, the PDF, the approval record and the audit log list every changed check with the operator's answer, the supervisor's answer, the item's decision and the remark (stored in `supervisor_lot_reviews.check_remarks`).
 - **Dimension readings** have two results only: green when within min and max (the limits themselves are in range) and red when below min or above max. There is no "near limit" state.
 - **Final bad count** (dashboard, PDF report and on-screen report use one rule): the operator's bad items, minus those the supervisor changed to Approved, plus items the supervisor found bad (minus any then Approved), plus older spot-check problems, never counted twice.

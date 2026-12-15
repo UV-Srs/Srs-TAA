@@ -211,7 +211,7 @@ def test_team_pages(client, admin, super_admin):
     for _ in range(2):
         import uuid
         n = f"pg{uuid.uuid4().hex[:8]}"
-        client.post("/api/admin/users", headers=super_admin, json={"username": n, "full_name": f"P {n}", "password": "Passw0rd!x", "role": "operator"})
+        client.post("/api/admin/users", headers=super_admin, json={"username": n, "full_name": "Paged Operator", "password": "Passw0rd!x", "role": "operator"})
     full = client.get("/api/admin/team", headers=admin, params={"role": "operator", "page_size": 1000}).json()
     p2 = client.get("/api/admin/team", headers=admin, params={"role": "operator", "page": 2, "page_size": 1}).json()
     assert p2["total"] == full["total"] and p2["items"][0]["user_id"] == full["items"][1]["user_id"]
