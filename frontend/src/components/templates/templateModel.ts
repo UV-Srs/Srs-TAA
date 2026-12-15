@@ -64,7 +64,7 @@ export const KIND_INFO: Record<Exclude<CheckKind, 'other'>, { label: string; hin
 
 export const KINDS_BY_SECTION: Record<Section, Exclude<CheckKind, 'other'>[]> = {
   operator: ['yesno', 'passfail', 'numeric', 'text'],
-  supervisor: ['yesno', 'passfail', 'numeric'],
+  supervisor: ['numeric'],
 };
 
 export const sectionOf = (item: ControlItem): Section | 'other' =>
@@ -140,7 +140,7 @@ export function createItem(section: Section, kind: Exclude<CheckKind, 'other'>, 
     stage_name: stage,
     control_item_name: '',
     specification_content: '',
-    application_method: '',
+    application_method: section === 'operator' ? 'Visual' : '',
     normal_frequency: '100%',
     ifm_frequency: '200%',
     row_mode: 'SERIAL_TICKBOX',
@@ -290,7 +290,9 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
         control_item_name: it.control_item_name.trim(),
         specification_content: it.specification_content.trim(),
         application_method: (it.application_method || '').trim(),
-        unit: detectKind(it) === 'numeric' ? (it.unit || '').trim() || null : null,
+        unit: detectKind(it) === 'numeric'
+          ? (it.unit || '').trim() || (sectionOf(it) === 'supervisor' ? 'mm' : null)
+          : null,
       };
     }),
   };

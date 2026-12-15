@@ -38,6 +38,7 @@
 .adm-root .tpf .err{margin:2px 0 0;font-size:12px}
 .adm-root .ti:disabled{background:var(--surface2);color:var(--muted);cursor:not-allowed}
 .adm-root .ti.bad,.adm-root .tpf .ti.bad{border-color:var(--ng)}
+.adm-root .ti-static{display:flex;align-items:center;justify-content:center;min-height:40px;border:1px solid var(--line2);background:var(--surface2);color:var(--muted);user-select:none;cursor:default}
 .adm-root select.ti{min-height:40px;padding-left:10px!important;padding-right:32px!important;background-position:right 8px center!important}
 @media (max-width:900px){.adm-root .tpf.wide{grid-column:auto}}
 
@@ -47,7 +48,7 @@
 .adm-root .tt.op .tr.lim{grid-template-columns:26px 100px 100px 90px minmax(0,1fr);min-height:46px;background:var(--surface2)}
 .adm-root .tr .tr-note{font-size:12px;color:var(--muted);padding-left:10px}
 /* Supervisor dimensions table: Dimension | Type | Min | Max | remove */
-.adm-root .tt .th.dim,.adm-root .tt .tr.dim{grid-template-columns:minmax(0,1fr) 210px 110px 110px 36px}
+.adm-root .tt .th.dim,.adm-root .tt .tr.dim{grid-template-columns:minmax(0,1fr) 150px 110px 90px 36px}
 .adm-root .tt .tr.dim .tr-note{grid-column:span 2}
 .adm-root .tt .tg.row b{font-size:11px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
 @media (max-width:1100px){
@@ -62,7 +63,7 @@
   .adm-root .tt.op .tr:not(.lim)>:nth-child(6){grid-column:4;grid-row:1}
   .adm-root .tt.op .tr.lim{grid-template-columns:26px repeat(3,minmax(0,1fr))}
   .adm-root .tt.op .tr.lim .tr-note{grid-column:2/-1}
-  .adm-root .tt .th.dim,.adm-root .tt .tr.dim{grid-template-columns:minmax(0,1fr) 170px 90px 90px 36px}
+  .adm-root .tt .th.dim,.adm-root .tt .tr.dim{grid-template-columns:minmax(0,1fr) 100px 90px 80px 36px}
 }
 
 /* Rules */

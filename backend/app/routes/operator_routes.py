@@ -54,7 +54,15 @@ def submit_operator_inspection(
     # Daily lot quota: submitting is working on the lot (see quota.ensure_can_work).
     quota.ensure_can_work(db, current_user, quota.action_for(current_user), batch)
 
-    # 1. Upsert submitted cells
+    # 1. Validate all submitted item_ids belong to this template before touching any row.
+    valid_item_ids = {it.item_id for it in template.control_items}
+    bad_ids = [c.item_id for c in payload.cells if c.item_id not in valid_item_ids]
+    if bad_ids:
+        raise HTTPException(
+            status_code=422,
+            detail=f"item_id(s) not in this template: {bad_ids}",
+        )
+
     for c in payload.cells:
         item = next((it for it in template.control_items if it.item_id == c.item_id), None)
         is_spec = True

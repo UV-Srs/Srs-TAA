@@ -26,10 +26,10 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
       <div className="ts-h">
         <div>
           <h3>Part details</h3>
-          <p className="sub">Identifies the part this checksheet is for. It appears on reports and printed labels.</p>
+          <p className="sub">{isNew ? 'Connect a part number to this template. It appears on reports and printed labels.' : 'Identifies the part this checksheet is for. It appears on reports and printed labels.'}</p>
         </div>
-        <button type="button" className="btn ts-act" onClick={onScan} title="Scan a part number barcode or QR">
-          Scan part number
+        <button type="button" className="btn ts-act" onClick={onScan} title="Scan a barcode or QR to use as this template's part number">
+          {isNew ? 'Connect part number' : 'Scan part number'}
         </button>
       </div>
 
@@ -44,7 +44,9 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           />
         </Field>
 
-        <Field label="Part no." htmlFor="tpl-part-no" required error={err('part_no')} hint="Exactly 11 letters and digits: the part number inside the lot barcode (characters 6 to 16). One template per part number. Typing or scanning one that already has a template opens it.">
+        <Field label="Part no." htmlFor="tpl-part-no" required error={err('part_no')} hint={isNew
+          ? 'Exactly 11 letters and digits: the part number inside the lot barcode (characters 6 to 16). Connect it to this template: scan it or type it. One template per part number.'
+          : 'Exactly 11 letters and digits: the part number inside the lot barcode (characters 6 to 16). One template per part number. Typing one that already has a template opens it.'}>
           <input
             id="tpl-part-no"
             value={draft.part_no}

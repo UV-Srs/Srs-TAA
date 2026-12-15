@@ -155,7 +155,13 @@ export const App: React.FC = () => {
   // Every in-app tab change goes through here so a screen with unsaved work can ask first.
   const requestTab = (tab: string) => guardedNavigate(() => setActiveTab(tab));
   // Left nav: Lots always opens the list of all lots.
-  const navTab = (tab: string) => guardedNavigate(() => { if (tab === 'sheet') setLotDetail(false); setActiveTab(tab); });
+  const [templatesNavKey, setTemplatesNavKey] = useState(0);
+  const navTab = (tab: string) => guardedNavigate(() => {
+    if (tab === 'sheet') setLotDetail(false);
+    // Templates always opens the list, even when a template is already open in the editor.
+    if (tab === 'builder' && activeTab === 'builder') setTemplatesNavKey((k) => k + 1);
+    setActiveTab(tab);
+  });
 
   const handleSelectBatchByCode = async (batchCode: string) => {
     const found = (await findBatchByCode(batchCode)) || (await findBatchByCode(`TAA-${batchCode}`));
@@ -369,6 +375,7 @@ export const App: React.FC = () => {
               readOnly={!canCreateLotsAndTemplates(currentUser.role)}
               startWithPart={templatePart}
               onStartHandled={() => setTemplatePart(null)}
+              backToListKey={templatesNavKey}
             />
           )}
 

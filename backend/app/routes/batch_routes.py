@@ -37,6 +37,8 @@ def bad_item_counts(db: Session, batch_ids: Optional[List[int]] = None) -> dict:
     q = (
         db.query(BatchCellResponse.batch_id, BatchCellResponse.column_key)
         .join(TemplateControlItem, TemplateControlItem.item_id == BatchCellResponse.item_id)
+        .join(InspectionBatch, InspectionBatch.batch_id == BatchCellResponse.batch_id)
+        .add_columns(InspectionBatch.lot_quantity)
         .filter(
             or_(TemplateControlItem.row_mode == "SERIAL_TICKBOX",
                 TemplateControlItem.html_input_type.in_(["checkbox", "pf"])),
@@ -50,9 +52,13 @@ def bad_item_counts(db: Session, batch_ids: Optional[List[int]] = None) -> dict:
     if batch_ids is not None:
         q = q.filter(BatchCellResponse.batch_id.in_(batch_ids))
     counts: dict = {}
-    for batch_id, col in q.all():
-        if str(col).strip().isdigit():  # item numbers only, not lot-level columns like "val"
-            counts[batch_id] = counts.get(batch_id, 0) + 1
+    for batch_id, col, qty in q.all():
+        c = str(col).strip()
+        if not c.isdigit():  # item numbers only, not lot-level columns like "val"
+            continue
+        if qty and int(c) > qty:  # stale mark from before the lot quantity was reduced
+            continue
+        counts[batch_id] = counts.get(batch_id, 0) + 1
     return counts
 
 
@@ -320,6 +326,15 @@ def update_cell_response(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Operator must submit the inspection before supervisor fields can be filled."
+        )
+
+    # A pass/fail mark must belong to a part item inside the lot quantity
+    ck = str(payload.column_key).strip()
+    if (batch.lot_quantity and ck.isdigit() and int(ck) > batch.lot_quantity
+            and (item.row_mode == "SERIAL_TICKBOX" or item.html_input_type in ("checkbox", "pf"))):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Part item {ck} is outside the lot quantity ({batch.lot_quantity}).",
         )
 
     lot_claim.ensure_free(db, batch, current_user)  # another operator has this sheet in progress

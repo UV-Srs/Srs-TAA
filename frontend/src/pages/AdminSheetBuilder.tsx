@@ -32,9 +32,11 @@ interface AdminSheetBuilderProps {
   startWithPart?: { part: string; n: number } | null;
   /** Called once startWithPart has been taken, so it isn't repeated when the page opens again. */
   onStartHandled?: () => void;
+  /** Goes up each time the Templates item in the left nav is clicked: show the list again. */
+  backToListKey?: number;
 }
 
-export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false, startWithPart, onStartHandled }) => {
+export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly = false, startWithPart, onStartHandled, backToListKey = 0 }) => {
   // The table reloads its page when this changes (after a save).
   const [listKey, setListKey] = useState(0);
   // Lots that use the open template (from its table row): how many, and how many have inspection data.
@@ -311,35 +313,56 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
   };
 
   // ── Scan ─────────────────────────────────────────────────────────────────
-  // `confirmed`: leaving unsaved changes was already agreed to (the "Create template" button after a scan).
-  const handlePartScanned = async (code: string, confirmed = false) => {
+  // "Create template" after a scan (App already asked about unsaved changes): open that part's template if
+  // one exists by now, otherwise a new template holding the part number.
+  const openForPart = async (code: string) => {
     const part = partNoFromInput(code.trim()).trim();  // a scanned lot barcode gives its part number
+    if (!part) return;
     const row = await findByPartNo(part);
     const existing = row ? await fetchSheet(row.sheet_id).catch(() => null) : null;
-    (confirmed ? (action: () => void) => action() : guard)(() => {
-      setView('edit');
-      if (existing && row) {
-        open(existing);
-        setUsageInfo({ total: row.lots, inspected: row.inspected_lots });
-        setBanner({ type: 'success', text: `Opened the existing template for part number ${part}.` });
-      } else {
-        openBlank(part);
-        setBanner({ type: 'success', text: `Part number ${part} added to a new template. Complete it and save.` });
-      }
-    });
+    setView('edit');
+    if (existing && row) {
+      open(existing);
+      setUsageInfo({ total: row.lots, inspected: row.inspected_lots });
+      setBanner({ type: 'success', text: `Opened the existing template for part number ${part}.` });
+    } else {
+      openBlank(part);
+      setBanner({ type: 'success', text: `Part number ${part} connected to this new template. Complete it and save.` });
+    }
   };
 
-  // "Create template" from a scan (App already asked about unsaved changes before coming here).
+  const handlePartScanned = async (code: string) => {
+    // Scanning only connects the code to the template being edited as its part number. It never
+    // opens another template or resets what has been filled in. A scanned lot barcode gives its part number.
+    const part = partNoFromInput(code.trim()).trim();
+    if (!part) return;
+    const row = await findByPartNo(part);
+    if (row && row.sheet_id !== draft.sheet_id) {
+      const owner = row.document_title || row.sheet_id;
+      setServerErrors({
+        basic: { part_no: `Part number '${part}' already belongs to the template '${owner}'. Use a different part number.` },
+        items: {},
+        general: [],
+      });
+      setErrorJump((j) => j + 1);
+      setBanner({ type: 'error', text: `Part number '${part}' already has a template ('${owner}'), so it can't be connected to this one.` });
+      return;
+    }
+    handleBasicChange('part_no', part);
+    setBanner({ type: 'success', text: `Part number ${part} connected to this template.` });
+  };
+
+  // "Create template" from a scan.
   useEffect(() => {
     if (!startWithPart || readOnly) return;
     onStartHandled?.();
     setUsageInfo(null);
-    void handlePartScanned(startWithPart.part, true);
+    void openForPart(startWithPart.part);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startWithPart?.n]);
 
   /** Back to the table. The open draft is dropped so nothing counts as unsaved. */
-  const backToList = () => guard(() => {
+  const resetToList = () => {
     const d = blankTemplate();
     setDraft(d);
     setBaseline(snapshot(d));
@@ -349,7 +372,18 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
     setServerErrors(null);
     setBanner(null);
     setView('list');
-  });
+  };
+  const backToList = () => guard(resetToList);
+
+  // Left-nav "Templates" click: the nav guard has already asked about unsaved changes.
+  const resetToListRef = useRef(resetToList);
+  resetToListRef.current = resetToList;
+  const seenBackKey = useRef(backToListKey);
+  useEffect(() => {
+    if (backToListKey === seenBackKey.current) return;
+    seenBackKey.current = backToListKey;
+    resetToListRef.current();
+  }, [backToListKey]);
 
   // ── Render ───────────────────────────────────────────────────────────────
   if (opening) {

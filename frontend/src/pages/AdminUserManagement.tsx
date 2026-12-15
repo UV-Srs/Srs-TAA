@@ -26,6 +26,9 @@ import { isSuperAdmin } from '../lib/roles';
 const NAME_RE = /^\p{L}+(?: \p{L}+)*$/u;
 /** Username and employee ID: letters, numbers, "_" and "-". */
 const CODE_RE = /^[A-Za-z0-9_-]+$/;
+/** Username: 3-30 characters, starts with a letter, then letters, numbers, "_", "." or "-". */
+const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{2,29}$/;
+const USERNAME_MSG = 'Username must be 3-30 characters, start with a letter, and use only letters, numbers, "_", "." or "-".';
 
 const opStats = (u: TeamMember) => u.stats as TeamOperatorStats | null;
 const supStats = (u: TeamMember) => u.stats as TeamSupervisorStats | null;
@@ -131,8 +134,8 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
       setFormError('Employee ID can only contain letters, numbers, "_" and "-".');
       return;
     }
-    if (changed(cleanUsername, original?.username) && !CODE_RE.test(cleanUsername)) {
-      setFormError('Username can only contain letters, numbers, "_" and "-".');
+    if (changed(cleanUsername, original?.username) && !USERNAME_RE.test(cleanUsername)) {
+      setFormError(USERNAME_MSG);
       return;
     }
 

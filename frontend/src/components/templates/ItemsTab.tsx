@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Trash2 } from 'lucide-react';
 import {
   CHILD_STAGE_PREFIX, PRODUCT_STAGE, KIND_INFO, KINDS_BY_SECTION, detectKind, isChildStage, kindLabel, sectionOf,
   type CheckKind, type DraftItem, type FieldErrors, type Section,
@@ -20,67 +20,6 @@ interface ItemsTabProps {
   onLoadStandard?: () => void;
 }
 
-const METHODS = ['Visual', 'Block testing or air blow', 'Profile gauge', 'Leak test machine'];
-
-/**
- * Method box: type any method, or pick one from the list. The list always shows every method (a browser
- * datalist only offers the ones matching what is already typed, so a filled box showed just one).
- */
-const MethodInput: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
-  const [open, setOpen] = useState(false);
-  const boxRef = useRef<HTMLSpanElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [pos, setPos] = useState<React.CSSProperties>({});
-
-  // The list is placed on the screen (position: fixed), so the card edge and the editor's scroll box can't
-  // cut it off. It opens upwards when there is no room below, above the "Save changes" bar.
-  const place = useCallback(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const r = box.getBoundingClientRect();
-    const listH = METHODS.length * 40 + 12;
-    const bar = box.closest('.tp-ed')?.querySelector('.actionbar')?.getBoundingClientRect();
-    const floor = (bar && bar.top > 0 ? bar.top : window.innerHeight) - 8;
-    const up = r.bottom + 4 + listH > floor && r.top - 4 - listH > 8;
-    setPos({
-      position: 'fixed', zIndex: 60, left: r.left, right: 'auto', width: Math.max(r.width, 200),
-      ...(up ? { top: 'auto', bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4, bottom: 'auto' }),
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    place();
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
-  }, [open, place]);
-
-  return (
-    <span className="ti-combo" ref={boxRef}>
-      <input ref={inputRef} className="ti" placeholder="Method" aria-label="Method" value={value} autoComplete="off"
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
-        onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') setOpen(false); }} />
-      <button type="button" className="ti-combo-btn" tabIndex={-1} aria-label="Show methods"
-        onMouseDown={(e) => {
-          e.preventDefault();
-          // Focus the box too, so clicking anywhere else closes the list (only one list is ever open).
-          if (open) setOpen(false); else { inputRef.current?.focus(); setOpen(true); }
-        }}>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
-      {open && (
-        <ul className="ti-combo-list" role="listbox" aria-label="Methods" style={pos}>
-          {METHODS.map((m) => (
-            <li key={m} role="option" aria-selected={m === value} className={m === value ? 'on' : ''}
-              onMouseDown={(e) => { e.preventDefault(); onChange(m); setOpen(false); }}>{m}</li>
-          ))}
-        </ul>
-      )}
-    </span>
-  );
-};
 
 const num = (v: string): number | null => (v.trim() === '' || isNaN(+v) ? null : +v);
 
@@ -118,7 +57,10 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   const renderRow = (x: DraftItem, n: number) => {
     const kind = detectKind(x);
     const numeric = kind === 'numeric';
-    const typeSel = (
+    const isVisualStage = x.stage_name.trim() === 'Visual checks';
+    const typeSel = isVisualStage ? (
+      <span className="ti ti-static">Yes / No</span>
+    ) : (
       <select
         className="ti"
         aria-label="Type"
@@ -160,7 +102,8 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
             {name}
             <input className="ti td" placeholder="Description, as on the checksheet" aria-label="Description" value={x.specification_content}
               onChange={(e) => onChange(x._uid, { specification_content: e.target.value })} />
-            <MethodInput value={x.application_method || ''} onChange={(v) => onChange(x._uid, { application_method: v })} />
+            <input className="ti" placeholder="Visual" aria-label="Method" value={x.application_method || ''}
+              onChange={(e) => onChange(x._uid, { application_method: e.target.value })} />
             {typeSel}
             {del}
           </div>
@@ -175,25 +118,43 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
         </React.Fragment>
       );
     }
+    const allowDecimal = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      const allowed = ['0','1','2','3','4','5','6','7','8','9','.','Backspace','Delete','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Tab','Enter','-'];
+      if (!allowed.includes(e.key) && !e.ctrlKey && !e.metaKey) e.preventDefault();
+    };
     return (
       <div key={x._uid} className="tr dim">
         {name}
-        {typeSel}
-        {numeric ? limits : <span className="tr-note">{kind === 'passfail' ? 'Pass is OK, Fail is out of spec' : 'Ticked is OK'}</span>}
+        <input className="ti tnum" inputMode="decimal" placeholder="Min" aria-label="Min"
+          defaultValue={x.min_val ?? ''} key={`${x._uid}-min`}
+          onKeyDown={allowDecimal}
+          onChange={(e) => onChange(x._uid, { min_val: num(e.target.value) })} />
+        <input className={`ti tnum${bad(errOf(x._uid, 'max_val'))}`} inputMode="decimal" placeholder="Max" aria-label="Max"
+          defaultValue={x.max_val ?? ''} key={`${x._uid}-max`}
+          onKeyDown={allowDecimal}
+          onChange={(e) => onChange(x._uid, { max_val: num(e.target.value) })} />
+        <select className="ti" aria-label="Unit" value={x.unit || 'mm'}
+          onChange={(e) => onChange(x._uid, { unit: e.target.value })}>
+          <option value="mm">mm</option>
+          <option value="cm">cm</option>
+          {x.unit && x.unit !== 'mm' && x.unit !== 'cm' && <option value={x.unit}>{x.unit}</option>}
+        </select>
         {del}
       </div>
     );
   };
 
   const title = section === 'operator' ? 'Operator checks' : 'Supervisor dimensions';
-  const desc = section === 'operator' ? 'Answered Yes or No for every part item.' : 'Measured on the sample part items in each lot.';
+  const desc = section === 'operator'
+    ? 'Answered Yes or No for every part item. Every box is editable.'
+    : 'Measured on the sample parts in each lot. Enter Min and Max values (numbers only).';
 
   return (
     <section className="ts">
       <div className="ts-h">
         <div>
           <h3>{title} <span>{mine.length}</span></h3>
-          <p className="sub">{desc} Every box is editable.</p>
+          <p className="sub">{desc}</p>
         </div>
         {items.length === 0 && onLoadStandard && (
           <button type="button" className="btn primary ts-act" onClick={onLoadStandard}>
@@ -212,7 +173,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
           const rows = mine.filter((i) => i.stage_name.trim() === g.trim());
           const child = section === 'supervisor' && isChildStage(g);
           const childName = g.replace(/^child part,?\s*/i, '');
-          const heading = section === 'supervisor' && /^product/i.test(g) ? 'Product (flare)' : g;
+          const heading = section === 'supervisor' && /^product/i.test(g) ? 'Main part' : g;
           return (
             <React.Fragment key={gi}>
               {child ? (
@@ -225,13 +186,13 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
                 <div className="tg">{heading}</div>
               )}
               {section === 'supervisor' && (
-                <div className="th dim"><span>Dimension</span><span>Type</span><span>Min</span><span>Max</span><span /></div>
+                <div className="th dim"><span>Dimension</span><span>Min</span><span>Max</span><span>Unit</span><span /></div>
               )}
               {rows.map((x, i) => renderRow(x, i + 1))}
               <button type="button" className="tr-add" onClick={() => onAdd(g)}>
                 {section === 'operator'
                   ? `+ Add ${g.toLowerCase().replace(/s$/, '')}`
-                  : child ? '+ Add child part dimension' : '+ Add flare dimension'}
+                  : child ? '+ Add child part dimension' : '+ Add main part dimension'}
               </button>
             </React.Fragment>
           );

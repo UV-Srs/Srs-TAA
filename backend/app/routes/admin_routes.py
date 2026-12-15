@@ -63,6 +63,7 @@ def _managed_user(db: Session, user_id: int) -> User:
 # numbers, "_" and "-".
 _FULL_NAME_RE = re.compile(r"[^\W\d_]+(?: [^\W\d_]+)*")
 _CODE_RE = re.compile(r"[A-Za-z0-9_-]+")
+_USERNAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{2,29}")
 
 
 def _check_user_fields(full_name: Optional[str], username: Optional[str], employee_id: Optional[str]) -> None:
@@ -71,8 +72,8 @@ def _check_user_fields(full_name: Optional[str], username: Optional[str], employ
         raise HTTPException(status_code=422, detail="Full name can only contain letters and spaces.")
     if employee_id is not None and not _CODE_RE.fullmatch(employee_id):
         raise HTTPException(status_code=422, detail='Employee ID can only contain letters, numbers, "_" and "-".')
-    if username is not None and not _CODE_RE.fullmatch(username):
-        raise HTTPException(status_code=422, detail='Username can only contain letters, numbers, "_" and "-".')
+    if username is not None and not _USERNAME_RE.fullmatch(username):
+        raise HTTPException(status_code=422, detail='Username must be 3-30 characters, start with a letter, and use only letters, numbers, "_", "." or "-".')
 
 
 @router.get("/users", response_model=List[UserResponse])

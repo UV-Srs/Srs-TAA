@@ -1,3 +1,4 @@
+import { openIfNotSelecting } from '../lib/selection';
 import React, { useState, useEffect, useRef } from 'react';
 import { Download } from 'lucide-react';
 import { fetchAuditLogsPage, fetchAuditActions, downloadAuditCsv, fetchUsers } from '../api';
@@ -62,8 +63,9 @@ export const AuditLogsView: React.FC = () => {
   const [action, setAction] = useState('');
   const [userId, setUserId] = useState('');
   // Date range (reference: From .. to). Default: the last 30 days up to today.
+  const today = isoDay(new Date());
   const [dateFrom, setDateFrom] = useState(() => isoDay(new Date(Date.now() - 29 * 864e5)));
-  const [dateTo, setDateTo] = useState(() => isoDay(new Date()));
+  const [dateTo, setDateTo] = useState(() => today);
   const [users, setUsers] = useState<User[]>([]);
   // Lot barcode for each lot id (the audit rows store the lot id).
 
@@ -163,9 +165,9 @@ export const AuditLogsView: React.FC = () => {
           <div className="au-f au-date">
             <span>Date range</span>
             <div>
-              <DateField id="aufrom" label="From date" value={dateFrom} max={dateTo || undefined} onChange={setDateFrom} />
+              <DateField id="aufrom" label="From date" value={dateFrom} max={dateTo < today ? dateTo : today} onChange={setDateFrom} />
               <em>to</em>
-              <DateField id="auto" label="To date" value={dateTo} min={dateFrom || undefined} onChange={setDateTo} />
+              <DateField id="auto" label="To date" value={dateTo} min={dateFrom || undefined} max={today} onChange={setDateTo} />
             </div>
           </div>
           <label className="au-f">
@@ -230,7 +232,7 @@ export const AuditLogsView: React.FC = () => {
                     const act = describeAction(l.action_type);
                     const who = actorOf(l);
                     return (
-                      <tr key={l.log_id} className="click" onClick={() => setSelected(l)}>
+                      <tr key={l.log_id} className="click" onClick={openIfNotSelecting(() => setSelected(l))}>
                         <td className="nowrap ct-h">{fmtTime(l.created_at)}</td>
                         <td data-label="User">
                           <div className="person">
