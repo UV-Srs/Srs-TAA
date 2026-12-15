@@ -56,7 +56,9 @@ export interface SheetTemplate {
   part_category?: string;
   /** Items the supervisor spot checks per lot (admin-editable). */
   spot_check_count?: number;
-  /** Rules: standard parts per lot (pre-filled when a batch is created). */
+  /** Rules: the most parts an operator may enter as a lot's quantity (1 to 100000, default 5000). */
+  max_lot_quantity?: number;
+  /** Old "standard lot size": no longer shown or used. */
   lot_size?: number;
   /** Rules: sample parts measured for every supervisor dimension (null: each dimension's own count). */
   samples_per_lot?: number | null;
@@ -206,8 +208,18 @@ export interface AuditLogFilters {
   date_to?: string;
 }
 
+/** What a first scan of a lot barcode returns (type NEW_LOT): the lot to start and its part. */
+export interface NewLotInfo {
+  lot_number: string;
+  part_no: string;
+  document_title: string;
+  part_name?: string | null;
+  max_lot_quantity: number;
+}
+
 export interface QRResolveResult {
-  type: 'BATCH' | 'TEMPLATE';
+  /** NEW_LOT: an operator scanned a lot barcode that has no lot yet (data is a NewLotInfo). */
+  type: 'BATCH' | 'TEMPLATE' | 'NEW_LOT';
   sheet_id: string;
   batch_id?: number | null;
   read_only: boolean;

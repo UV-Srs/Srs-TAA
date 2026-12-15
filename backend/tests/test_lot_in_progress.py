@@ -114,8 +114,7 @@ def test_second_operator_is_told_the_sheet_is_already_in_progress(env):
     assert in_progress(r)                                                                # photo
     r = env.client.post("/api/operator/batches/1/submit", headers=env.hdr("ben"), json={"decision": "APPROVE"})
     assert in_progress(r)                                                                # submit
-    assert in_progress(env.client.get("/api/qr/resolve/P-1", headers=env.hdr("ben")))    # type the part number
-    assert in_progress(env.client.post("/api/qr/templates/SH-1/start", headers=env.hdr("ben")))
+    # (Typing the part number alone no longer opens a lot: every lot has its own lot barcode.)
 
 
 def test_nothing_of_the_second_operator_is_saved(env):

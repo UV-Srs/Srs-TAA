@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, QRResolveResult } from './types';
-import { getCurrentStoredUser, logoutUser, startInspectionFromTemplate, fetchPendingScan, apiRequest, openBatchWorkflow, findBatchByCode, fetchDashPipeline } from './api';
+import { User, QRResolveResult, NewLotInfo } from './types';
+import { getCurrentStoredUser, logoutUser, apiRequest, openBatchWorkflow, findBatchByCode, fetchDashPipeline } from './api';
 import { useLiveFetch } from './components/useLiveFetch';
-import { onBatchCreated, onBatchUpdated, onSheetUpdated, onScanNotFound, liveSync } from './liveSync';
+import { onBatchCreated, onBatchUpdated, onSheetUpdated, liveSync } from './liveSync';
 import { guardedNavigate } from './lib/navGuard';
 import { isAdminRole, isSuperAdmin, canCreateLotsAndTemplates } from './lib/roles';
+import { onCreateTemplateRequest } from './lib/createTemplate';
 import { Header } from './components/Header';
 import { UniversalScanBar } from './components/UniversalScanBar';
 import { Sidebar } from './components/Sidebar';
-import { CreateBatchModal } from './components/CreateBatchModal';
+import { NewLotDialog } from './components/NewLotDialog';
 import { LoginPage } from './pages/LoginPage';
 import { ChecksheetView } from './pages/ChecksheetView';
 import { AdminDashboard } from './pages/AdminDashboard';
@@ -61,10 +62,17 @@ export const App: React.FC = () => {
   const [refreshKey, setRefreshKey] = useState(0);
   // Phones: operators inspect directly; they can opt into "phone as scanner for a desktop" mode
   const [phoneScannerMode, setPhoneScannerMode] = useState<boolean>(false);
-  const [isCreateBatchOpen, setIsCreateBatchOpen] = useState<boolean>(false);
-  const [createBatchCode, setCreateBatchCode] = useState<string>('');
-  const [createBatchSheetId, setCreateBatchSheetId] = useState<string>('');
-  const [createBatchLinkBarcode, setCreateBatchLinkBarcode] = useState<string>('');
+  // Operator: first scan of a lot barcode. Asks for the number of parts in the lot, then starts the lot.
+  const [newLot, setNewLot] = useState<NewLotInfo | null>(null);
+  // Admin: "Create template" on a scan of a part with no template. Templates opens a new template with this
+  // part number (n makes each click a new request, even for the same part).
+  const [templatePart, setTemplatePart] = useState<{ part: string; n: number } | null>(null);
+  useEffect(() => onCreateTemplateRequest((part) => {
+    guardedNavigate(() => {
+      setTemplatePart({ part, n: Date.now() });
+      setActiveTab('builder');
+    });
+  }), []);
 
   // Admin / Super Admin left nav "On hold" badge: lot counts by status from the server.
   const pipelineQ = useLiveFetch(() => fetchDashPipeline(), `pipeline|${refreshKey}`, isAdminRole(currentUser?.role));
@@ -102,31 +110,6 @@ export const App: React.FC = () => {
       })
       .finally(() => setAuthChecked(true));
   }, []);
-  const handleOpenCreateBatch = (code = '', sheetId = '', linkBarcode = '') => {
-    // The Super Admin views lots but does not create them.
-    if (!canCreateLotsAndTemplates(currentUser?.role)) return;
-    setCreateBatchCode(code);
-    setCreateBatchSheetId(sheetId);
-    setCreateBatchLinkBarcode(linkBarcode);
-    setIsCreateBatchOpen(true);
-  };
-
-  // An admin scanned a code that has no lot or template: say so and let them choose what to create.
-  const [unknownCode, setUnknownCode] = useState<string | null>(null);
-  const [templatePart, setTemplatePart] = useState<string>('');
-  const askUnknownCode = (code: string) => {
-    if (!canCreateLotsAndTemplates(currentUser?.role)) return;
-    setUnknownCode(code);
-  };
-
-  const handleBatchCreatedFromModal = (newBatchId: number) => {
-    setIsCreateBatchOpen(false);
-    setCurrentBatchId(newBatchId);
-    setLotDetail(true);
-    setActiveTab('sheet');
-    loadBatches();
-  };
-
   useEffect(() => {
     if (!currentUser) return;
 
@@ -137,37 +120,11 @@ export const App: React.FC = () => {
     const unsub2 = onBatchUpdated(() => loadBatches());
     const unsub3 = onSheetUpdated(() => loadBatches());
 
-    // SCAN_NOT_FOUND: phone scanned an unregistered barcode — open CreateBatchModal on desktop
-    const unsub4 = onScanNotFound((data) => {
-      if (canCreateLotsAndTemplates(currentUser.role) && !isMobileDevice()) {
-        askUnknownCode(data.raw_code);
-      }
-    });
-
     return () => {
       unsub1();
       unsub2();
       unsub3();
-      unsub4();
     };
-  }, [currentUser]);
-
-  // Polling fallback: catches SCAN_NOT_FOUND events if WebSocket missed them
-  useEffect(() => {
-    if (!currentUser || isMobileDevice()) return;
-    // The WebSocket normally delivers this instantly; this poll is only a safety net, so it is slow and
-    // idle while the tab is hidden (it used to run every 2 seconds on every desktop).
-    const interval = setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        const scan = await fetchPendingScan();
-        if (!scan) return;
-        if (scan.type === 'SCAN_NOT_FOUND' && canCreateLotsAndTemplates(currentUser.role)) {
-          askUnknownCode(scan.raw_code);
-        }
-      } catch {}
-    }, 10000);
-    return () => clearInterval(interval);
   }, [currentUser]);
 
   // Lists load their own pages from the server; this only tells them to reload.
@@ -217,22 +174,29 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleTemplateResolved = async (sheetId: string) => {
+  // A scan that found a template rather than a lot. Admin: a template code opens Templates. Operator: a new
+  // lot barcode (NEW_LOT) asks for the number of parts in the lot before the lot is started.
+  const handleTemplateResolved = (sheetId: string, res?: QRResolveResult) => {
     if (isAdminRole(currentUser?.role)) {
       requestTab('builder');
       return;
     }
-    try {
-      const { batch_id } = await startInspectionFromTemplate(sheetId);
-      await claimForOperator(batch_id);
-      await loadBatches();
-      setCurrentBatchId(batch_id);
-      setLotDetail(true);
-      setActiveTab('sheet');
-    } catch (err) {
-      console.error('Failed to open checksheet for scanned part:', err);
+    if (res?.type === 'NEW_LOT' && currentUser?.role === 'operator' && res.data) {
+      setNewLot(res.data as NewLotInfo);
     }
   };
+
+  const newLotDialog = newLot && (
+    <NewLotDialog
+      key={newLot.lot_number}
+      info={newLot}
+      onClose={() => setNewLot(null)}
+      onStarted={(batchId) => {
+        setNewLot(null);
+        handleOpenBatch(batchId);
+      }}
+    />
+  );
 
   const handleOpenBatch = (bId: number) => {
     guardedNavigate(async () => {
@@ -331,6 +295,7 @@ export const App: React.FC = () => {
             />
           </main>
         )}
+        {newLotDialog}
       </div>
     );
   }
@@ -354,7 +319,6 @@ export const App: React.FC = () => {
         currentUser={currentUser}
         onBatchResolved={handleOpenBatch}
         onTemplateResolved={handleTemplateResolved}
-        onRequestCreateBatch={canCreateLotsAndTemplates(currentUser.role) ? askUnknownCode : undefined}
       />
 
       {/* Body: left nav + page (reference .svshell / .svnav2 / .svbody) */}
@@ -375,7 +339,6 @@ export const App: React.FC = () => {
                 setCurrentBatchId(bId);
                 setLotDetail(true);
               }}
-              onNewLot={canCreateLotsAndTemplates(currentUser.role) ? () => handleOpenCreateBatch() : undefined}
             />
           )}
           {activeTab === 'sheet' && lotDetail && currentBatchId && (
@@ -401,7 +364,6 @@ export const App: React.FC = () => {
               }}
               onBatchResolved={handleOpenBatch}
               onTemplateResolved={handleTemplateResolved}
-              onUnregistered={canCreateLotsAndTemplates(currentUser.role) ? askUnknownCode : undefined}
               onOpenTeam={() => requestTab('users')}
               showTeamCards={!isSuperAdmin(currentUser.role)}
               attentionPageSize={isSuperAdmin(currentUser.role) ? 5 : undefined}
@@ -411,9 +373,9 @@ export const App: React.FC = () => {
           {activeTab === 'builder' && isAdminRole(currentUser.role) && (
             <AdminSheetBuilder
               readOnly={!canCreateLotsAndTemplates(currentUser.role)}
+              startWithPart={templatePart}
+              onStartHandled={() => setTemplatePart(null)}
               backToListKey={templatesNavKey}
-              newPartNo={templatePart}
-              onNewPartUsed={() => setTemplatePart('')}
             />
           )}
 
@@ -439,47 +401,6 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {unknownCode && (
-        <>
-          <div className="modal-bg" />
-          <div className="modal cd-modal" role="dialog" aria-modal="true" aria-label="No such code">
-            <div className="modal-h"><h3>No such code</h3></div>
-            <div className="modal-b">
-              <p><b className="mono">{unknownCode}</b> is not registered. There is no lot or template for it yet.</p>
-              <p>What would you like to create?</p>
-            </div>
-            <div className="modal-f end">
-              <button type="button" className="btn" onClick={() => setUnknownCode(null)}>Cancel</button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => { const c = unknownCode; setUnknownCode(null); setTemplatePart(c); requestTab('builder'); }}
-              >
-                Create template
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => { const c = unknownCode; setUnknownCode(null); handleOpenCreateBatch(c, '', c); }}
-              >
-                Create lot
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* CreateBatchModal — opens when an unregistered barcode is scanned */}
-      {isCreateBatchOpen && (
-        <CreateBatchModal
-          isOpen={isCreateBatchOpen}
-          onClose={() => setIsCreateBatchOpen(false)}
-          onBatchCreated={handleBatchCreatedFromModal}
-          initialCode={createBatchCode}
-          initialSheetId={createBatchSheetId}
-          linkBarcode={createBatchLinkBarcode}
-        />
-      )}
     </div>
   );
 };

@@ -425,8 +425,9 @@ h3 {
 }
 
 /* Every table: column names and cell contents are left-aligned (overrides numeric / action / centred columns).
-   Report tables (.rt) are excluded and keep their own alignment (centred sample/check columns). */
-table:not(.rt) th, table:not(.rt) td { text-align: left !important; }
+   Report tables (.rt, and the operator report .opi-rt) are excluded and keep their own alignment
+   (centred part-item / check columns). */
+table:not(.rt):not(.opi-rt) th, table:not(.rt):not(.opi-rt) td { text-align: left !important; }
 
 /* Drop-down lists (components/SelectMenuHost.tsx): the app draws the list instead of the browser,
    so hover uses the sidebar's light blue (accent-soft + primary) instead of the system blue.

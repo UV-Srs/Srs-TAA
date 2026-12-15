@@ -1,7 +1,8 @@
 """Daily lot quota: how many different lots a user may open or create per day.
 
-Operators and supervisors: LOT_SCAN_LIMIT lots opened per day (default 50).
-Admins: LOT_CREATE_LIMIT lots created per day (default 50); opening lots is not limited.
+Operators and supervisors: LOT_SCAN_LIMIT lots opened per day (default 50). An operator starting a new lot
+(scanning a lot barcode that has no lot yet) uses one of these slots too.
+Admins: not limited. (LOT_CREATE_LIMIT / CREATE are from when the Admin created lots; kept for old records.)
 
 A slot is used the FIRST time a user opens a given lot on a given day. Opening the same lot again that
 day is free, and so is a scan that finds nothing. The day is the India-time calendar day.
@@ -158,7 +159,7 @@ def try_consume(db: Session, user: User, action: Optional[str], batch: Optional[
 def status(db: Session, user: User, now: Optional[datetime] = None) -> dict:
     """What the screen shows: slots used and left today for the limit that applies to this user."""
     day = quota_day(now)
-    action = CREATE if user.role == "admin" else SCAN if user.role in ("operator", "supervisor") else None
+    action = action_for(user)
     out = {"day": day.isoformat(), "resets_at": resets_at(now).isoformat(), "action": action,
            "used": 0, "limit": None, "remaining": None}
     if action:

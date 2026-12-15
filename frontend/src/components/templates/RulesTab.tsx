@@ -1,8 +1,8 @@
 import React from 'react';
 import type { DraftTemplate, FieldErrors } from './templateModel';
-import { LOT_SIZE_MAX, SAMPLE_MAX, SPOT_COUNT_MAX } from './templateModel';
+import { DEFAULT_MAX_LOT_QUANTITY, MAX_LOT_QUANTITY_LIMIT, SAMPLE_MAX, SPOT_COUNT_MAX } from './templateModel';
 
-type RuleField = 'lot_size' | 'samples_per_lot' | 'spot_check_count' | 'frequency';
+type RuleField = 'max_lot_quantity' | 'samples_per_lot' | 'spot_check_count' | 'frequency';
 
 interface RulesTabProps {
   draft: DraftTemplate;
@@ -12,7 +12,8 @@ interface RulesTabProps {
 
 /**
  * "Rules" section (reference section.ts + .tp-rules.four), saved with the template:
- * - Standard lot size: pre-filled as the quantity when a batch is created for this template.
+ * - Max quantity allowed in lot: the most parts an operator can enter as a lot's quantity when they start a lot
+ *   by scanning its lot barcode (new templates start at 5000).
  * - Samples measured per lot: the number of sample readings for every supervisor dimension (empty: each
  *   dimension keeps its own number).
  * - Supervisor spot checks per lot: measured spot checks the supervisor must do before saving a lot.
@@ -32,15 +33,15 @@ export const RulesTab: React.FC<RulesTabProps> = ({ draft, errors, onChange }) =
       <h3>Rules</h3>
       <p className="sub">How each lot of this part is inspected. Saved with the template.</p>
       <div className="tp-rules four">
-        {box('lot_size', 'Standard lot size', (
+        {box('max_lot_quantity', 'Max quantity allowed in lot', (
           <input
-            className={`ti tnum ${errors.lot_size ? 'bad' : ''}`}
+            className={`ti tnum ${errors.max_lot_quantity ? 'bad' : ''}`}
             inputMode="numeric"
-            placeholder="250"
-            value={draft.lot_size}
-            onChange={(e) => onChange('lot_size', e.target.value)}
+            placeholder={String(DEFAULT_MAX_LOT_QUANTITY)}
+            value={draft.max_lot_quantity}
+            onChange={(e) => onChange('max_lot_quantity', e.target.value)}
           />
-        ), `Part items per lot. Pre-filled when a batch is created (1 to ${LOT_SIZE_MAX}).`)}
+        ), `Most parts an operator can enter for a lot (1 to ${MAX_LOT_QUANTITY_LIMIT}).`)}
         {box('samples_per_lot', 'Samples measured per lot', (
           <input
             className={`ti tnum ${errors.samples_per_lot ? 'bad' : ''}`}

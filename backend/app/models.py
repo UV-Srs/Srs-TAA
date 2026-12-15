@@ -49,8 +49,11 @@ class SheetTemplate(Base):
     # How many good items the supervisor must spot check per lot (admin-editable per sheet, e.g. 5 or 10).
     # Rules (admin Templates screen). spot_check_count: measured spot checks the supervisor must do per lot.
     spot_check_count = Column(Integer, nullable=False, default=3, server_default="3")
-    # Standard parts per lot; pre-filled when a batch is created.
+    # Standard parts per lot. No longer shown or used (the operator enters each lot's quantity); kept so
+    # older data and clients still work.
     lot_size = Column(Integer, nullable=False, default=250, server_default="250")
+    # Most parts the operator may enter as a lot's quantity (Rules section, 1 to 100000).
+    max_lot_quantity = Column(Integer, nullable=False, default=5000, server_default="5000")
     # Sample parts measured for every supervisor dimension (None: each dimension keeps its own count).
     samples_per_lot = Column(Integer, nullable=True)
     # Free text, e.g. "Visual: 100% (IFM 200%). Dimensions: 5 per lot (IFM 10)."
@@ -104,7 +107,8 @@ class InspectionBatch(Base):
 
     batch_id = Column(Integer, primary_key=True, autoincrement=True)
     sheet_id = Column(String(64), ForeignKey("sheet_templates.sheet_id", ondelete="CASCADE"), nullable=False, index=True)
-    lot_number = Column(String(100), nullable=False, index=True)  # e.g., B-24117, LOT-2026-495A
+    # The scanned lot barcode, e.g. B407718569M75T30191126C57. Unique: one lot sheet per barcode.
+    lot_number = Column(String(100), nullable=False, index=True, unique=True)
     product_name = Column(String(150), nullable=True)
     line_name = Column(String(100), default="Line 1")
     lot_quantity = Column(Integer, nullable=True)

@@ -316,37 +316,6 @@ export async function fetchBatches(): Promise<InspectionBatch[]> {
   return apiRequest<InspectionBatch[]>('/api/batches');
 }
 
-export async function createBatch(data: {
-  sheet_id: string;
-  lot_number: string;
-  product_name?: string;
-  line_name?: string;
-  lot_quantity?: number;
-  inspection_mode?: string;
-}): Promise<InspectionBatch> {
-  const result = await apiRequest<InspectionBatch>('/api/admin/batches', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  notifyQuotaChanged();
-  return result;
-}
-
-export async function quickRegisterBatch(data: {
-  code: string;
-  sheet_id: string;
-  product_name: string;
-  line_name: string;
-  lot_quantity: number;
-}): Promise<InspectionBatch> {
-  const result = await apiRequest<InspectionBatch>('/api/admin/batches/quick-register', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  notifyQuotaChanged();
-  return result;
-}
-
 export async function fetchBatchDetail(batchId: number): Promise<InspectionBatch> {
   return apiRequest<InspectionBatch>(`/api/batches/${batchId}`);
 }
@@ -354,7 +323,7 @@ export async function fetchBatchDetail(batchId: number): Promise<InspectionBatch
 export interface LotQuota {
   day: string;
   resets_at: string;
-  /** 'SCAN' = lots opened today (operator, supervisor); 'CREATE' = lots created today (admin). */
+  /** 'SCAN' = lots opened or started today (operator, supervisor). null = not limited (Admin, Super Admin). */
   action: 'SCAN' | 'CREATE' | null;
   used: number;
   limit: number | null;
@@ -477,9 +446,15 @@ export async function resolveQR(code: string): Promise<QRResolveResult> {
   return apiRequest<QRResolveResult>(`/api/qr/resolve/${encodeURIComponent(code)}`);
 }
 
-export async function startInspectionFromTemplate(sheetId: string): Promise<{ batch_id: number }> {
-  const result = await apiRequest<{ batch_id: number }>(`/api/qr/templates/${encodeURIComponent(sheetId)}/start`, {
+/**
+ * Operator: start the lot for a scanned lot barcode with the number of parts in it. The lot is created in
+ * progress and owned by this operator. If it already exists (scanned again, or another device was quicker)
+ * that lot is returned instead (created: false).
+ */
+export async function startLot(code: string, lotQuantity: number): Promise<{ batch_id: number; created: boolean; lot_number: string }> {
+  const result = await apiRequest<{ batch_id: number; created: boolean; lot_number: string }>('/api/batches/start', {
     method: 'POST',
+    body: JSON.stringify({ code, lot_quantity: lotQuantity }),
   });
   notifyQuotaChanged();
   return result;
@@ -609,10 +584,4 @@ export function handleReportDownloadClick(
   download().catch((err: unknown) => {
     window.alert(`Report download failed: ${err instanceof Error ? err.message : String(err)}`);
   });
-}
-
-// Polling fallback: returns and clears the latest pending scan event for this user
-export async function fetchPendingScan(): Promise<any | null> {
-  const result = await apiRequest<{ scan: any | null }>('/api/qr/pending-scan', { method: 'GET' });
-  return result.scan ?? null;
 }

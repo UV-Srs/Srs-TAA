@@ -95,7 +95,6 @@ DEFAULT_RATE_LIMITS = {
     "reads": "300/60",
     "writes": "120/60",
     "scan": "60/60,10/1",          # /qr/resolve: 60 a minute, burst of 10 a second
-    "pending_scan": "60/60",
     "cell": "300/60",              # saving readings
     "submit": "20/60",             # submit / review / sign
     "upload": "20/60,200/86400",

@@ -2,16 +2,16 @@ import { openIfNotSelecting } from '../lib/selection';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fmtDateIST } from '../lib/time';
 import {
-  createBatch, fetchSheets, getExportUrl, findLotByCode,
+  getExportUrl, findLotByCode, getCurrentStoredUser,
   fetchDashKpis, fetchDashItemsPerDay, fetchDashFailedChecks, fetchDashPipeline, fetchDashDecisions,
   fetchDashAttention, fetchDashOperators, fetchDashSupervisors, type DashAttentionRow,
   downloadBatchReport, handleReportDownloadClick, resolveQR,
 } from '../api';
-import { SheetTemplate } from '../types';
 import { onBatchCreated, onBatchUpdated, onCellUpdated, onSheetUpdated } from '../liveSync';
-import { Plus, ExternalLink, AlertCircle, Download } from 'lucide-react';
+import { ExternalLink, AlertCircle, Download, FilePlus2 } from 'lucide-react';
+import { missingTemplatePart, requestCreateTemplate } from '../lib/createTemplate';
 import { CameraScanModal } from '../supervisor/components/CameraScanModal';
-import { isLotMissingError, lotNotCreatedMessage } from '../lib/roles';
+import { isLotMissingError, isSuperAdmin, lotNotCreatedMessage, scanErrorMessage } from '../lib/roles';
 import { decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 import type { ProtoStatus } from '../supervisor/data/types';
 import { waitTxt } from '../supervisor/logic/format';
@@ -26,7 +26,7 @@ import { useLiveFetch } from '../components/useLiveFetch';
  * period filter, scan card, KPIs, parts per day, most failed checks, lot pipeline, supervisor
  * decisions, needs attention, operators and supervisors. The numbers come from the live lot data
  * (/api/supervisor/workspace, the same data the supervisor screens use; read-only).
- * Below it: the lots table with New lot and PDF report (existing admin functions).
+ * Below it: the lots table with PDF report. Lots are created by operators (scanning the lot barcode), not here.
  */
 interface AdminDashboardProps {
   onSelectBatch: (batchId: number) => void;
@@ -35,9 +35,6 @@ interface AdminDashboardProps {
   onBatchResolved: (batchId: number) => void;
   /** Scan card: a template QR / barcode was scanned. */
   onTemplateResolved: (sheetId: string) => void;
-  /** Scan card: the code isn't registered yet, offer to create a batch for it. Not given for the
-   *  Super Admin, who views lots but does not create them (no New Lot button either). */
-  onUnregistered?: (code: string) => void;
   /** "View all ›" on the operators / supervisors cards. */
   onOpenTeam: () => void;
   /** Show the Operators and Supervisors cards (true for the Admin; the Super Admin's dashboard hides them). */
@@ -142,9 +139,8 @@ const VBars: React.FC<{ rows: BarRow[]; aria: string; empty: string }> = ({ rows
 };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  onSelectBatch, onBatchResolved, onTemplateResolved, onUnregistered, onOpenTeam, showTeamCards = true, attentionPageSize = PAGE_SIZE,
+  onSelectBatch, onBatchResolved, onTemplateResolved, onOpenTeam, showTeamCards = true, attentionPageSize = PAGE_SIZE,
 }) => {
-  const [sheets, setSheets] = useState<SheetTemplate[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -190,6 +186,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Scan card (reference scanBar)
   const [scanText, setScanText] = useState('');
   const [scanErr, setScanErr] = useState('');
+  // The part number of a scanned lot barcode that has no template yet (Admin: "Create template").
+  const [scanErrPart, setScanErrPart] = useState<string | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [camOpen, setCamOpen] = useState(false);
   const photoRef = useRef<HTMLInputElement | null>(null);
@@ -197,11 +195,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('all');
 
-  const [isNewBatchOpen, setIsNewBatchOpen] = useState<boolean>(false);
-  const [selectedSheetId, setSelectedSheetId] = useState<string>('');
-  const [lotNumber, setLotNumber] = useState<string>('');
-  const [lotQuantity, setLotQuantity] = useState<number>(450);
-  const [isCreating, setIsCreating] = useState<boolean>(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -216,14 +209,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setIsLoading(true);
         setErrorMsg(null);
       }
-      // Templates for the New Lot dialog. Every dashboard section loads its own numbers from
-      // GET /api/dashboard/... and the Lots table its pages from GET /api/lots (hooks below).
-      const sList = await fetchSheets().catch(() => null);
+      // Every dashboard section loads its own numbers from GET /api/dashboard/... and the Lots table its
+      // pages from GET /api/lots (hooks below). (The template list for the old New Lot dialog is gone:
+      // operators create lots by scanning the lot barcode.)
       if (seq !== requestSeq.current) return;
-      if (sList) {
-        setSheets(sList);
-        setSelectedSheetId((cur) => cur || (sList.length > 0 ? sList[0].sheet_id : ''));
-      }
     } catch (err: any) {
       if (!silent) setErrorMsg(err.message || 'Failed to load dashboard.');
     } finally {
@@ -305,6 +294,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const code = raw.trim();
     if (!code) { setScanErr('Scan a barcode or type its number.'); return; }
     setScanErr('');
+    setScanErrPart(null);
     setScanBusy(true);
     try {
       const res = await resolveQR(code);
@@ -312,16 +302,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (res.sheet_id) { setScanText(''); onTemplateResolved(res.sheet_id); return; }
       setScanErr(`Nothing found for “${code}”.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      // Super Admin (no onUnregistered): a code with no lot just says so; they don't create lots.
-      if (!onUnregistered && isLotMissingError(err)) { setScanErr(lotNotCreatedMessage(code)); return; }
-      if (msg.includes('NOT_REGISTERED') || msg.includes("isn't registered") || msg.includes('404')) {
-        if (!onUnregistered) { setScanErr(lotNotCreatedMessage(code)); return; }
-        setScanText('');
-        onUnregistered(code);
-        return;
-      }
-      setScanErr(msg || 'Could not find a checksheet for this code.');
+      const role = getCurrentStoredUser()?.role;
+      // Super Admin: a code with no lot just says so. Admin: lots are created by operators.
+      if (isSuperAdmin(role) && isLotMissingError(err)) { setScanErr(lotNotCreatedMessage(code)); return; }
+      setScanErr(scanErrorMessage(err, code, role));
+      setScanErrPart(missingTemplatePart(err, role));  // Admin: offer "Create template" for that part
     } finally {
       setScanBusy(false);
     }
@@ -330,6 +315,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   /** "Upload photo": camera app (or file picker on desktop), decode the photo, then open it. */
   const handlePhoto = async (file: File) => {
     setScanErr('');
+    setScanErrPart(null);
     setScanBusy(true);
     const code = await decodeImageFile(file).catch(() => null);
     setScanBusy(false);
@@ -341,27 +327,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     await openCode(code);
   };
 
-  const handleCreateBatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedSheetId || !lotNumber) return;
-    try {
-      setIsCreating(true);
-      const newBatch = await createBatch({
-        sheet_id: selectedSheetId,
-        lot_number: lotNumber,
-        lot_quantity: Number(lotQuantity),
-      });
-      setIsNewBatchOpen(false);
-      setLotNumber('');
-      await loadDashboard();
-      void lotsSrv.reload();
-      onSelectBatch(newBatch.batch_id);
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to create new batch.');
-    } finally {
-      setIsCreating(false);
-    }
-  };
 
   // Lots table: one page at a time from the server (newest lot first), filtered and searched there.
   const lotsSrv = useServerLots(
@@ -577,6 +542,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button type="submit" className="btn primary" disabled={scanBusy}>Open</button>
           </form>
           {scanErr && <p className="err scanerr">{scanErr}</p>}
+          {scanErr && scanErrPart && (
+            <button type="button" className="btn primary dz-createtpl" onClick={() => { setScanErr(''); setScanErrPart(null); requestCreateTemplate(scanErrPart); }}>
+              <FilePlus2 className="w-4 h-4" aria-hidden="true" />Create template for {scanErrPart}
+            </button>
+          )}
           <div className="dz-scanacts">
             <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
             <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Upload photo</button>
@@ -767,25 +737,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
       )}
 
-      {/* ── Lots (existing admin functions: new batch, print label, PDF report) ── */}
+      {/* ── Lots (read-only list: print label, PDF report; operators create lots) ── */}
       <section className="dz-card dz-lots">
         <div className="dz-h">
           <h3>Lots <span className="dz-count">{lotsSrv.data?.total_all ?? 0} total</span></h3>
-          {onUnregistered && (
-          <button
-            type="button"
-            onClick={() => {
-              // Template Rules: start from the selected template's standard lot size (still editable).
-              const t = sheets.find((s) => s.sheet_id === selectedSheetId);
-              if (t?.lot_size) setLotQuantity(t.lot_size);
-              setIsNewBatchOpen(true);
-            }}
-            className="btn primary dz-newbatch"
-          >
-            <Plus className="w-4 h-4" />
-            New Lot
-          </button>
-          )}
         </div>
         <div className="sv-tools">
           <input
@@ -911,69 +866,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <Pager {...lotsSrv.pager} />
       </section>
 
-      {/* ── New lot modal ── */}
-      {isNewBatchOpen && (
-        <>
-          <div className="modal-bg" />
-          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="nb-title">
-            <form onSubmit={handleCreateBatch}>
-              <div className="modal-h">
-                <h3 id="nb-title">New Lot</h3>
-                <button type="button" className="ghost" onClick={() => setIsNewBatchOpen(false)} aria-label="Close">✕</button>
-              </div>
-              <div className="modal-b">
-                {errorMsg && (
-                  <div className="errmsg" style={{ margin: 0 }}>
-                    <AlertCircle className="w-4 h-4" />
-                    <span>{errorMsg}</span>
-                  </div>
-                )}
-                <label className="fld">
-                  <span>Sheet / template</span>
-                  {sheets.length === 0 ? (
-                    <p className="sub" style={{ margin: 0 }}>No sheets available. Create a sheet template first.</p>
-                  ) : (
-                    <select
-                      value={selectedSheetId}
-                      onChange={(e) => {
-                        setSelectedSheetId(e.target.value);
-                        // Template Rules: start from this template's standard lot size (still editable).
-                        const t = sheets.find((s) => s.sheet_id === e.target.value);
-                        if (t?.lot_size) setLotQuantity(t.lot_size);
-                      }}
-                      required
-                    >
-                      {sheets.map((s) => (
-                        <option key={s.sheet_id} value={s.sheet_id}>{s.part_name || s.sheet_id}</option>
-                      ))}
-                    </select>
-                  )}
-                </label>
-                <label className="fld">
-                  <span>Lot number / barcode</span>
-                  <input type="text" className="mono" value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} required placeholder="e.g. 1234567890123" />
-                </label>
-                <label className="fld">
-                  <span>Lot quantity</span>
-                  <input type="number" min={1} value={lotQuantity} onChange={(e) => setLotQuantity(Number(e.target.value))} required />
-                </label>
-              </div>
-              <div className="modal-f">
-                <span className="grow" />
-                <button type="button" onClick={() => setIsNewBatchOpen(false)} className="btn">Cancel</button>
-                <button type="submit" disabled={isCreating || !selectedSheetId || !lotNumber} className="btn primary">
-                  {isCreating ? 'Creating…' : 'Create lot'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </>
-      )}
 
       {camOpen && (
         <CameraScanModal
           onDetected={(code) => { setCamOpen(false); setScanText(code); openCode(code); }}
-          onUnavailable={(msg) => { setCamOpen(false); setScanErr(msg); }}
+          onUnavailable={(msg) => { setCamOpen(false); setScanErrPart(null); setScanErr(msg); }}
           onClose={() => setCamOpen(false)}
         />
       )}

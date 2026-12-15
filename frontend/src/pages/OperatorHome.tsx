@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { clearanceLabel } from '../lib/terms';
 import { ChevronRight, Search } from 'lucide-react';
-import { InspectionBatch, User } from '../types';
+import { InspectionBatch, QRResolveResult, User } from '../types';
 import { fetchMyLots } from '../api';
 import { useLiveFetch } from '../components/useLiveFetch';
 import { UniversalScanBar } from '../components/UniversalScanBar';
@@ -13,7 +13,8 @@ interface OperatorHomeProps {
   /** Changes when the app knows lots changed (after opening / submitting): reloads the list. */
   refreshKey?: number;
   onOpenBatch: (batchId: number) => void;
-  onTemplateResolved: (sheetId: string) => void;
+  /** A template, or a new lot barcode (type NEW_LOT): the scan result is passed on. */
+  onTemplateResolved: (sheetId: string, res?: QRResolveResult) => void;
   /** Phones only: switch to "phone as scanner for a desktop" mode. */
   onUsePhoneAsScanner?: () => void;
 }

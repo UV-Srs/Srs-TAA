@@ -50,8 +50,9 @@
 .adm-root .lbl-codes small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
 @media print{.adm-root .lbl-card{border-color:#000}}
 /* "New batch" in the Lots card header (moved out of the page title so the top matches the reference) */
-.adm-root .dz-lots .dz-newbatch{min-height:40px;padding:0 14px;font-size:14px}
 /* Scan card: "Scan with camera" / "Upload photo" under the type-in box */
+/* "Create template for <part>" under a scan error (Admin scanned a part with no template) */
+.adm-root .dz-createtpl{width:100%;margin-top:8px;justify-content:center;gap:6px}
 .adm-root .dz-scanacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 @media (max-width:700px){.adm-root .dz-scanacts{grid-template-columns:1fr}}
 /* Lots tables (dashboard) fit the card on laptop screens: tighter cells and long

@@ -2,7 +2,9 @@ import math
 import re
 from datetime import datetime
 from typing import Optional, List, Any, Dict
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator
+
+from backend.app.lot_barcode import PART_NO_LENGTH, PART_NO_RE
 
 # --- User & Auth ---
 class UserLogin(BaseModel):
@@ -197,15 +199,18 @@ class ControlItemResponse(ControlItemBase):
 class SheetTemplateCreate(BaseModel):
     sheet_id: str
     document_title: str
-    part_no: Optional[str] = None
+    # Required: exactly 11 letters and digits (characters 6 to 16 of the lot barcode). Saved in capitals.
+    part_no: Optional[str] = Field(default=None, validate_default=True)
     part_name: Optional[str] = None
     model_name: Optional[str] = None
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
     # Rules: measured spot checks the supervisor must do per lot (fewer when the lot has fewer good parts),
-    # standard lot size (pre-filled for new batches), samples per supervisor dimension, frequency text.
+    # the most parts an operator may enter as a lot's quantity, samples per supervisor dimension, frequency.
     spot_check_count: int = Field(default=3, ge=1, le=50)
+    max_lot_quantity: int = Field(default=5000, ge=1, le=100000)
+    # No longer shown on the form; kept so older clients can still send it.
     lot_size: int = Field(default=250, ge=1, le=5000)
     samples_per_lot: Optional[int] = Field(default=None, ge=1, le=50)
     frequency: Optional[str] = Field(default=None, max_length=500)
@@ -231,13 +236,22 @@ class SheetTemplateCreate(BaseModel):
             raise ValueError("must be 255 characters or fewer")
         return v
 
-    @field_validator("part_no", "part_name", "model_name", "vendor_name", "customer_name")
+    @field_validator("part_no")
     @classmethod
-    def _optional_text(cls, v: Optional[str], info) -> Optional[str]:
+    def _part_no(cls, v: Optional[str]) -> str:
+        v = (_clean(v) or "").upper()
+        if not v:
+            raise ValueError("must not be empty")
+        if not PART_NO_RE.fullmatch(v):
+            raise ValueError(f"must be exactly {PART_NO_LENGTH} letters and digits, e.g. 18569M75T30")
+        return v
+
+    @field_validator("part_name", "model_name", "vendor_name", "customer_name")
+    @classmethod
+    def _optional_text(cls, v: Optional[str]) -> Optional[str]:
         v = _clean(v)
-        limit = 100 if info.field_name == "part_no" else 150
-        if v and len(v) > limit:
-            raise ValueError(f"must be {limit} characters or fewer")
+        if v and len(v) > 150:
+            raise ValueError("must be 150 characters or fewer")
         return v
 
     @field_validator("part_category")
@@ -267,6 +281,7 @@ class SheetTemplateResponse(BaseModel):
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
     spot_check_count: int = 3
+    max_lot_quantity: int = 5000
     lot_size: int = 250
     samples_per_lot: Optional[int] = None
     frequency: Optional[str] = None
@@ -507,8 +522,14 @@ class AuditLogPage(BaseModel):
     page_size: int
 
 # --- QR Resolve ---
+class LotStartRequest(BaseModel):
+    """Operator starts a lot: the scanned lot barcode and how many parts are in the lot."""
+    code: str = Field(max_length=200)
+    lot_quantity: Optional[StrictInt] = None  # required, a whole number; range checked in the route (names the maximum)
+
+
 class QRResolveResponse(BaseModel):
-    type: str  # 'BATCH' | 'TEMPLATE'
+    type: str  # 'BATCH' | 'TEMPLATE' | 'NEW_LOT' (operator scanned a lot barcode that has no lot yet)
     sheet_id: str
     batch_id: Optional[int] = None
     read_only: bool = False

@@ -121,7 +121,6 @@ IP_CEILING = [(config.RATE_LIMIT_IP_PER_MIN, 60)]  # whole address, see README
 # (HTTP method, route path template) -> group. Anything not listed uses reads (GET) or writes.
 ROUTE_GROUPS: Dict[Tuple[str, str], str] = {
     ("GET", "/api/qr/resolve/{code:path}"): "scan",
-    ("GET", "/api/qr/pending-scan"): "pending_scan",
     ("PATCH", "/api/batches/{batch_id}/cell"): "cell",
     ("POST", "/api/batches/{batch_id}/attachments"): "upload",
     ("POST", "/api/operator/batches/{batch_id}/submit"): "submit",

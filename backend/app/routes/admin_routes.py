@@ -16,13 +16,13 @@ from backend.app.models import (
 )
 from backend.app.schemas import (
     UserCreate, UserUpdate, UserResponse, SheetTemplateCreate, SheetTemplateResponse, SHEET_ID_PATTERN,
-    BatchCreate, QuickBatchRegisterRequest, InspectionBatchResponse, AuditLogResponse, AuditLogPage
+    AuditLogResponse, AuditLogPage
 )
 from backend.app.auth import (
-    require_admin, require_super_admin, require_template_and_lot_admin, hash_password, MANAGED_ROLES, SUPER_ADMIN,
+    get_current_user, require_admin, require_super_admin, require_template_and_lot_admin, hash_password, MANAGED_ROLES,
+    SUPER_ADMIN,
 )
 from backend.app.ratelimit import login_guard
-from backend.app import quota
 from backend.app.audit import log_audit
 from backend.app.config import UPLOAD_DIR
 from backend.app.export_pdf import generate_pdf_report
@@ -36,7 +36,6 @@ from backend.app.checksheet_report import generate_checksheet_csv
 from backend.app.report_people import resolve_report_people
 from backend.app.notifications import check_overdue_holds, send_notification
 from backend.app.live_sync import notify_live
-from backend.app.routes.batch_routes import format_batch_response
 
 router = APIRouter(prefix="/api/admin", tags=["Admin Management"])
 
@@ -280,6 +279,7 @@ def create_sheet(payload: SheetTemplateCreate, db: Session = Depends(get_db), cu
         part_category=payload.part_category or "MAIN PART",
         spot_check_count=payload.spot_check_count,
         lot_size=payload.lot_size,
+        max_lot_quantity=payload.max_lot_quantity,
         samples_per_lot=payload.samples_per_lot,
         frequency=(payload.frequency or "").strip() or None,
         qr_code_value=qr_val,
@@ -429,6 +429,7 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
     template.part_category = payload.part_category
     template.spot_check_count = payload.spot_check_count
     template.lot_size = payload.lot_size
+    template.max_lot_quantity = payload.max_lot_quantity
     template.samples_per_lot = payload.samples_per_lot
     template.frequency = (payload.frequency or "").strip() or None
 
@@ -457,118 +458,21 @@ def update_sheet(sheet_id: str, payload: SheetTemplateCreate, db: Session = Depe
 
 # --- Batches & Progress Dashboard (FR-013, FR-049, FR-050) ---
 
-def _lot_code(value: Optional[str]) -> str:
-    """The lot / barcode number, trimmed. Blank or spaces only is refused (422, plain message for the form)."""
-    code = (value or "").strip()
-    if not code:
-        raise HTTPException(status_code=422, detail="Enter a lot / barcode number. It can't be blank or only spaces.")
-    if len(code) > 100:
-        raise HTTPException(status_code=422, detail="The lot / barcode number must be 100 characters or fewer.")
-    return code
+LOTS_ARE_CREATED_BY_OPERATORS = (
+    "Lots are created by operators when they scan a lot barcode. The Admin can't create lots."
+)
 
-@router.post("/batches", response_model=InspectionBatchResponse)
-def create_batch(payload: BatchCreate, db: Session = Depends(get_db), current_user: User = Depends(require_template_and_lot_admin)):
-    template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
-    if not template:
-        raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
-    payload.lot_number = _lot_code(payload.lot_number)
 
-    batch = InspectionBatch(
-        sheet_id=payload.sheet_id,
-        lot_number=payload.lot_number,
-        product_name=payload.product_name,
-        line_name=payload.line_name or "Line 1",
-        lot_quantity=payload.lot_quantity,
-        inspection_mode=payload.inspection_mode or "IFM",
-        status="CREATED_PENDING_OPERATOR",
-        round=1
-    )
-    db.add(batch)
-    db.flush()
-    # Daily limit on lots an admin may create; over it the lot is not saved.
-    quota.consume(db, current_user, quota.action_for(current_user, creating=True), batch)
-    db.commit()
-    db.refresh(batch)
+@router.post("/batches")
+def create_batch(current_user: User = Depends(get_current_user)):
+    """Removed: operators create lots by scanning the lot barcode (POST /api/batches/start)."""
+    raise HTTPException(status_code=403, detail=LOTS_ARE_CREATED_BY_OPERATORS)
 
-    notify_live("BATCH_CREATED", {"batch_id": batch.batch_id, "sheet_id": batch.sheet_id, "lot_number": batch.lot_number})
 
-    log_audit(
-        db=db,
-        user_id=current_user.user_id,
-        role=current_user.role,
-        action_type="BATCH_CREATED",
-        sheet_id=payload.sheet_id,
-        batch_id=batch.batch_id,
-        details={"lot_number": payload.lot_number, "mode": payload.inspection_mode}
-    )
-
-    return format_batch_response(batch)
-
-@router.post("/batches/quick-register", response_model=InspectionBatchResponse)
-def quick_register_batch(
-    payload: QuickBatchRegisterRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_template_and_lot_admin)
-):
-    """
-    FR-019: On-the-fly registration when Admin scans an unregistered code.
-    Links the code to a template, product, line, and quantity immediately.
-    """
-    template = db.query(SheetTemplate).filter(SheetTemplate.sheet_id == payload.sheet_id).first()
-    if not template:
-        raise HTTPException(status_code=404, detail=f"Sheet template '{payload.sheet_id}' not found")
-    payload.code = _lot_code(payload.code)
-
-    batch = InspectionBatch(
-        sheet_id=payload.sheet_id,
-        lot_number=payload.code,
-        product_name=payload.product_name,
-        line_name=payload.line_name,
-        lot_quantity=payload.lot_quantity,
-        status="CREATED_PENDING_OPERATOR",
-        round=1
-    )
-    db.add(batch)
-    db.flush()
-    quota.consume(db, current_user, quota.action_for(current_user, creating=True), batch)
-
-    notify_live("BATCH_CREATED", {"batch_id": batch.batch_id, "sheet_id": batch.sheet_id, "lot_number": batch.lot_number})
-
-    # Sign-off record for registration (FR-054)
-    signoff = InspectionDecision(
-        batch_id=batch.batch_id,
-        round=1,
-        stage="Registered",
-        decided_by=current_user.user_id,
-        role="admin",
-        decision="Registered",
-        remarks=f"Registered batch {payload.code} for {payload.line_name}"
-    )
-    db.add(signoff)
-
-    # In-app notification to Operators
-    send_notification(
-        db=db,
-        roles=["operator"],
-        text=f"New batch {payload.code} ({template.part_name or template.document_title}) is ready for inspection on {payload.line_name}.",
-        batch_id=batch.batch_id,
-        batch_code=batch.lot_number,
-        kind="batch",
-    )
-
-    log_audit(
-        db=db,
-        user_id=current_user.user_id,
-        role=current_user.role,
-        action_type="BATCH_QUICK_REGISTERED",
-        sheet_id=payload.sheet_id,
-        batch_id=batch.batch_id,
-        details={"code": payload.code, "line": payload.line_name, "product": payload.product_name}
-    )
-
-    db.commit()
-    db.refresh(batch)
-    return format_batch_response(batch)
+@router.post("/batches/quick-register")
+def quick_register_batch(current_user: User = Depends(get_current_user)):
+    """Removed: operators create lots by scanning the lot barcode (POST /api/batches/start)."""
+    raise HTTPException(status_code=403, detail=LOTS_ARE_CREATED_BY_OPERATORS)
 
 @router.get("/progress")
 def get_progress_dashboard(db: Session = Depends(get_db), current_user: User = Depends(require_admin)):

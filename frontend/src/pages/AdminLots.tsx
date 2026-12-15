@@ -5,23 +5,22 @@ import { protoTime, shortName, shortTime } from '../supervisor/logic/format';
 import '../admin/lots.css';
 import { Pager, LOTS_PAGE_SIZE } from '../components/Pager';
 import { useServerLots } from '../components/useServerLots';
-import { Download, Plus } from 'lucide-react';
+import { Download } from 'lucide-react';
 
 /**
  * Admin Lots page, as the reference design's admLots(): every lot in one table with search
  * (barcode or name), part number and status filters. Tapping a row opens that lot.
  * Data: GET /api/lots, one page at a time (filtered, searched and sorted on the server), refreshed live.
+ * Read-only list: lots are created by operators when they scan the lot barcode.
  */
 interface AdminLotsProps {
   onOpenLot: (batchId: number) => void;
-  /** "+ New lot" next to Download CSV: opens the create-lot dialog. */
-  onNewLot?: () => void;
 }
 
 const ST_LBL: Record<LotStatus, string> = { registered: 'New', operator: 'Inspecting', supervisor: 'With supervisor', onhold: 'On hold', completed: 'Completed' };
 const ST_CLS: Record<LotStatus, string> = { registered: 'neutral', operator: 'info', supervisor: 'warn', onhold: 'warn', completed: 'ok' };
 
-export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => {
+export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot }) => {
   const [q, setQ] = useState('');
   const [part, setPart] = useState('');
   const [stat, setStat] = useState<'' | LotStatus>('');
@@ -48,12 +47,6 @@ export const AdminLots: React.FC<AdminLotsProps> = ({ onOpenLot, onNewLot }) => 
           >
             <Download className="w-4 h-4" /> Download CSV
           </a>
-          {onNewLot && (
-            <button type="button" className="btn primary" onClick={onNewLot}>
-              <Plus className="w-4 h-4" />
-              New Lot
-            </button>
-          )}
         </div>
       </div>
 

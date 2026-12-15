@@ -28,20 +28,35 @@ def _sheet_body(sheet_id, part_no):
             "part_category": "MAIN PART", "control_items": [row]}
 
 
+def _part_no() -> str:
+    """A new 11-character part number (templates require exactly 11 letters and digits)."""
+    return uuid.uuid4().hex[:11].upper()
+
+
+def _add_lot(sheet_id: str, code: str, qty: int = 3) -> str:
+    """A lot waiting for its operator (status "registered"), written straight to the test database: the
+    Admin no longer creates lots, and an operator's lot starts in progress."""
+    from backend.app.database import SessionLocal
+    from backend.app.models import InspectionBatch
+
+    db = SessionLocal()
+    try:
+        db.add(InspectionBatch(sheet_id=sheet_id, lot_number=code, lot_quantity=qty,
+                               status="CREATED_PENDING_OPERATOR", round=1))
+        db.commit()
+    finally:
+        db.close()
+    return code
+
+
 @pytest.fixture(scope="module")
 def five_lots(client, admin):
     """One template (its own part number) with five lots, created oldest to newest."""
-    part = _uniq("PNL")
+    part = _part_no()
     sheet_id = _uniq("SHL")
     r = client.post("/api/admin/sheets", headers=admin, json=_sheet_body(sheet_id, part))
     assert r.status_code == 200, r.text
-    codes = []
-    for i in range(5):
-        code = _uniq(f"LT{i}")
-        r = client.post("/api/admin/batches", headers=admin,
-                        json={"sheet_id": sheet_id, "lot_number": code, "lot_quantity": 3})
-        assert r.status_code == 200, r.text
-        codes.append(r.json()["lot_number"])
+    codes = [_add_lot(sheet_id, _uniq(f"LT{i}")) for i in range(5)]
     return {"part": part, "sheet_id": sheet_id, "codes": codes}
 
 

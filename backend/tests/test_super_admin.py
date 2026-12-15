@@ -17,7 +17,7 @@ def _uniq(prefix: str) -> str:
 
 def _new_user(role="operator"):
     username = _uniq("sa")
-    return {"username": username, "full_name": f"Test {username}", "password": "Passw0rd!x", "role": role}
+    return {"username": username, "full_name": "Test User", "password": "Passw0rd!x", "role": role}
 
 
 def _user_id(client, headers, username):
@@ -149,8 +149,14 @@ def _sheet_body(sheet_id):
         "is_required": True, "min_val": None, "max_val": None, "unit": None,
         "row_mode": "SERIAL_TICKBOX", "html_input_type": "pf", "sample_columns": ["1", "2", "3"],
     }
-    return {"sheet_id": sheet_id, "document_title": f"Test {sheet_id}", "part_no": f"PN-{sheet_id}",
+    # Part numbers are exactly 11 letters and digits (characters 6 to 16 of a lot barcode).
+    return {"sheet_id": sheet_id, "document_title": f"Test {sheet_id}", "part_no": uuid.uuid4().hex[:11].upper(),
             "part_category": "MAIN PART", "control_items": [row]}
+
+
+def _lot_barcode(part_no):
+    """A new 25-character lot barcode for this part: 5 characters + part number + 9 characters."""
+    return uuid.uuid4().hex[:5].upper() + part_no + uuid.uuid4().hex[:9].upper()
 
 
 @pytest.fixture(scope="module")
@@ -191,34 +197,38 @@ def test_super_admin_cannot_create_lots(client, super_admin, admin_sheet):
                     json={"code": _uniq("LOT"), "sheet_id": admin_sheet["sheet_id"], "product_name": "P",
                           "line_name": "Line 1", "lot_quantity": 10})
     assert r.status_code == 403
-    # Scanning a template that has no lot yet does not create one for the Super Admin either.
-    r = client.post(f"/api/qr/templates/{admin_sheet['sheet_id']}/start", headers=super_admin)
+    # Scanning a lot barcode that has no lot yet does not create one for the Super Admin either.
+    code = _lot_barcode(admin_sheet["part_no"])
+    r = client.get(f"/api/qr/resolve/{code}", headers=super_admin)
     assert r.status_code == 404 and "BATCH_NOT_CREATED" in r.text
+    r = client.post("/api/batches/start", headers=super_admin, json={"code": code, "lot_quantity": 10})
+    assert r.status_code == 403
     assert not [b for b in client.get("/api/batches", headers=super_admin).json() if b["sheet_id"] == admin_sheet["sheet_id"]]
 
 
-def test_admin_can_still_create_templates_and_lots(client, admin, admin_sheet):
+def test_admin_creates_templates_but_not_lots(client, admin, admin_sheet):
     r = client.post("/api/admin/batches", headers=admin,
                     json={"sheet_id": admin_sheet["sheet_id"], "lot_number": _uniq("LOT"), "lot_quantity": 10})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 403
+    r = client.post("/api/batches/start", headers=admin,
+                    json={"code": _lot_barcode(admin_sheet["part_no"]), "lot_quantity": 10})
+    assert r.status_code == 403
 
 
-def test_super_admin_has_no_daily_lot_quota(client, super_admin, admin):
-    mine = client.get("/api/quota/me", headers=super_admin).json()
-    assert mine["action"] is None and mine["limit"] is None, "no 'Lots created today' for the Super Admin"
-    theirs = client.get("/api/quota/me", headers=admin).json()
-    assert theirs["action"] == "CREATE" and theirs["limit"] is not None
+def test_no_daily_lot_quota_for_super_admin_or_admin(client, super_admin, admin):
+    for h in (super_admin, admin):
+        mine = client.get("/api/quota/me", headers=h).json()
+        assert mine["action"] is None and mine["limit"] is None, "no 'Lots created today': they create no lots"
 
 
 # ── Super Admin scanning: open the lot if it exists, otherwise "lot not created" ──────────────────
 
-def test_super_admin_scan_opens_an_existing_lot(client, admin, super_admin):
+def test_super_admin_scan_opens_an_existing_lot(client, admin, operator, super_admin):
     sheet = client.post("/api/admin/sheets", headers=admin, json=_sheet_body(_uniq("SC").upper())).json()
-    lot = _uniq("LOT").upper()
-    made = client.post("/api/admin/batches", headers=admin,
-                       json={"sheet_id": sheet["sheet_id"], "lot_number": lot, "lot_quantity": 10})
+    code = _lot_barcode(sheet["part_no"])
+    made = client.post("/api/batches/start", headers=operator, json={"code": code, "lot_quantity": 10})
     assert made.status_code == 200, made.text
-    r = client.get(f"/api/qr/resolve/{sheet['part_no']}", headers=super_admin)
+    r = client.get(f"/api/qr/resolve/{code}", headers=super_admin)
     assert r.status_code == 200 and r.json()["batch_id"] == made.json()["batch_id"]
 
 
@@ -226,7 +236,7 @@ def test_super_admin_scan_of_a_template_without_a_lot_says_lot_not_created(clien
     sheet = client.post("/api/admin/sheets", headers=admin, json=_sheet_body(_uniq("SN").upper())).json()
     r = client.get(f"/api/qr/resolve/{sheet['part_no']}", headers=super_admin)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "BATCH_NOT_CREATED"
-    # The Admin still gets the template back (to create the lot).
+    # The Admin still gets the template back (to open it in Templates).
     assert client.get(f"/api/qr/resolve/{sheet['part_no']}", headers=admin).json()["type"] == "TEMPLATE"
 
 
@@ -234,6 +244,5 @@ def test_super_admin_scan_of_an_unknown_code_leaves_no_create_lot_prompt(client,
     code = _uniq("UNKNOWN").upper()
     r = client.get(f"/api/qr/resolve/{code}", headers=super_admin)
     assert r.status_code == 404 and r.json()["detail"]["code"] == "NOT_REGISTERED"
-    pending = client.get("/api/qr/pending-scan", headers=super_admin)
-    assert pending.status_code == 200
-    assert code not in pending.text
+    # The pending-scan store that opened the Admin's create-lot popup is gone.
+    assert client.get("/api/qr/pending-scan", headers=super_admin).status_code == 404

@@ -164,8 +164,8 @@ def test_status_shows_used_and_remaining(db):
     open_lot(db, "op1", 1)
     s = quota.status(db, user(db, "op1"), NOON)
     assert (s["used"], s["limit"], s["remaining"], s["action"]) == (1, 2, 1, "SCAN")
-    s = quota.status(db, user(db, "adm1"), NOON)
-    assert (s["used"], s["limit"], s["action"]) == (0, 2, "CREATE")
+    s = quota.status(db, user(db, "adm1"), NOON)                # the Admin no longer creates lots: no meter
+    assert (s["used"], s["limit"], s["action"]) == (0, None, None)
 
 
 def test_history_keeps_the_username_after_the_user_is_gone(db):

@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Camera, ScanLine, AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
 import jsQR from 'jsqr';
-import { resolveQR } from '../api';
+import { getCurrentStoredUser, resolveQR } from '../api';
+import { scanErrorMessage } from '../lib/roles';
+import { missingTemplatePart, requestCreateTemplate } from '../lib/createTemplate';
 import { QRResolveResult } from '../types';
 import { cameraErrorMessage, decodeImageFile, liveCameraAvailable } from '../lib/barcodeDecode';
 
@@ -27,6 +29,8 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
   const [isLoadingCamera, setIsLoadingCamera] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Admin scanned a lot barcode whose part has no template: offer "Create template" for it.
+  const [errorPart, setErrorPart] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -95,6 +99,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
     const code = await decodeImageFile(file).catch(() => null);
     setIsLoading(false);
     if (!code) {
+      setErrorPart(null);
       setErrorMsg('Couldn’t read a barcode in that photo. Try again closer and steadier, or type the number.');
       return;
     }
@@ -130,6 +135,7 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
     } catch (error: any) {
       console.error('Camera access error:', error);
       setLiveBlocked(true);
+      setErrorPart(null);
       setErrorMsg(cameraErrorMessage(error));
     } finally {
       setIsLoadingCamera(false);
@@ -147,18 +153,16 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
     try {
       setIsLoading(true);
       setErrorMsg(null);
+      setErrorPart(null);
 
       const result = await resolveQR(codeToResolve.trim());
       stopCamera();
       onResolved(result);
       onClose();
     } catch (err: any) {
-      const isNotFound = typeof err?.message === 'string' && (err.message.includes("isn't registered") || err.message.includes('NOT_REGISTERED'));
-      setErrorMsg(
-        isNotFound
-          ? `"${codeToResolve.trim()}" isn't registered yet. The laptop will prompt to create a new sheet.`
-          : err.message || 'Scanned code not found.'
-      );
+      const role = getCurrentStoredUser()?.role;
+      setErrorMsg(scanErrorMessage(err, codeToResolve.trim(), role));
+      setErrorPart(missingTemplatePart(err, role));
       onScanError?.(codeToResolve.trim(), err);
     } finally {
       setIsLoading(false);
@@ -435,7 +439,16 @@ export const TFTScannerModal: React.FC<TFTScannerModalProps> = ({
           {errorMsg && (
             <div className="border border-red-200 bg-red-50 text-red-700 p-2.5 rounded-lg flex items-center gap-2 text-xs">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+              <span className="flex-1">{errorMsg}</span>
+              {errorPart && (
+                <button
+                  type="button"
+                  className="shrink-0 px-2.5 py-1 rounded-md bg-red-700 text-white font-semibold hover:bg-red-800"
+                  onClick={() => { const part = errorPart; stopCamera(); setErrorMsg(null); setErrorPart(null); onClose(); requestCreateTemplate(part); }}
+                >
+                  Create template
+                </button>
+              )}
             </div>
           )}
         </div>

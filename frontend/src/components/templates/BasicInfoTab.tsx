@@ -1,6 +1,7 @@
 import React from 'react';
 import { Field, inputCls } from './ui';
 import type { DraftTemplate, FieldErrors } from './templateModel';
+import { partNoFromInput } from './templateModel';
 
 type BasicField = Exclude<keyof DraftTemplate, 'items'>;
 
@@ -43,13 +44,17 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           />
         </Field>
 
-        <Field label="Part no." htmlFor="tpl-part-no" required error={err('part_no')} hint={isNew ? 'Connect a part number to this template: scan it or type it. One template per part number.' : 'One template per part number. Typing one that already has a template opens it.'}>
+        <Field label="Part no." htmlFor="tpl-part-no" required error={err('part_no')} hint={isNew
+          ? 'Exactly 11 letters and digits: the part number inside the lot barcode (characters 6 to 16). Connect it to this template: scan it or type it. One template per part number.'
+          : 'Exactly 11 letters and digits: the part number inside the lot barcode (characters 6 to 16). One template per part number. Typing one that already has a template opens it.'}>
           <input
             id="tpl-part-no"
             value={draft.part_no}
-            onChange={(e) => onChange('part_no', e.target.value)}
+            onChange={(e) => onChange('part_no', partNoFromInput(e.target.value))}
             onBlur={onPartNoBlur}
-            placeholder="Scan or type part no."
+            placeholder="e.g. 18569M75T30"
+            autoCapitalize="characters"
+            spellCheck={false}
             className={`${inputCls(err('part_no'))} mono`}
           />
         </Field>

@@ -8,7 +8,6 @@ import {
   ChevronRight, Layers, Loader2
 } from 'lucide-react';
 import { nowTimeIST } from '../lib/time';
-import { canCreateLotsAndTemplates } from '../lib/roles';
 
 interface MobileScannerPageProps {
   currentUser: User;
@@ -59,6 +58,16 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
         message: res.read_only
           ? 'Already submitted — opened read-only on desktop'
           : 'Opened on desktop ✓',
+        time: nowTimeIST(),
+      };
+    } else if (res.type === 'NEW_LOT') {
+      // A new lot needs its number of parts entered where it is inspected.
+      entry = {
+        id: ++nextId.current,
+        lotNumber: res.data?.lot_number ?? res.sheet_id,
+        batchId: null,
+        status: 'not_found',
+        message: `New lot for part ${res.data?.part_no ?? ''}. Tap "Inspect here" (or scan it on the inspection screen) to enter the number of parts and start it.`,
         time: nowTimeIST(),
       };
     } else {
@@ -200,9 +209,7 @@ export const MobileScannerPage: React.FC<MobileScannerPageProps> = ({ currentUse
                 lotNumber: code,
                 batchId: null,
                 status: 'not_found',
-                message: canCreateLotsAndTemplates(currentUser.role)
-                  ? 'Not registered — laptop will prompt to create a new sheet'
-                  : 'Not registered. Scan the TAA QR code or lot barcode from the printed inspection label.',
+                message: 'Not registered. Scan the lot barcode (25 letters and digits) on the lot.',
                 time: nowTimeIST(),
               };
               setLastResult(entry);
