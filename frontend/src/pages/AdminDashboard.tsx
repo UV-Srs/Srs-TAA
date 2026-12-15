@@ -1,3 +1,4 @@
+import { openIfNotSelecting } from '../lib/selection';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { fmtDateIST } from '../lib/time';
 import {
@@ -697,7 +698,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <thead><tr><th>Lot barcode</th><th>Issue</th><th>Details</th><th>Status</th></tr></thead>
             <tbody>
               {v.att.map(({ l, iss, cls, d }, i) => (
-                <tr key={`${l.id}-${i}`} className="click" onClick={() => onSelectBatch(l.id)}>
+                <tr key={`${l.id}-${i}`} className="click" onClick={openIfNotSelecting(() => onSelectBatch(l.id))}>
                   <td className="ct-h"><span className="mono">{l.code}</span><div className="sub">{l.name}</div></td>
                   <td data-label="Issue"><span className={`pill ${cls} sm`}>{iss}</span></td>
                   <td className="sub" data-label="Details">{d}</td>
@@ -845,7 +846,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     updated_short: fmtDateIST(r.updated_at || r.date || ''),
                   };
                   return (
-                  <tr key={lot.batch_id} onClick={() => onSelectBatch(lot.batch_id)} className="click">
+                  <tr key={lot.batch_id} onClick={openIfNotSelecting(() => onSelectBatch(lot.batch_id))} className="click">
                     <td className="ct-h">
                       <span className="mono">{lot.lot_number}</span>
                       <div className="sub">{lot.lot_name}</div>

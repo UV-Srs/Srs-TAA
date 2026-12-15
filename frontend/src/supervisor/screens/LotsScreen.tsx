@@ -1,3 +1,4 @@
+import { openIfNotSelecting } from '../../lib/selection';
 import React from 'react';
 import { supervisorService, type Lot, type Workspace } from '../data';
 import { protoTime, shortName, shortTime, waitTxt } from '../logic/format';
@@ -115,7 +116,7 @@ const LotRow: React.FC<{ ws: Workspace; x: Lot; onOpen: () => void }> = ({ ws, x
   else when = <>{shortTime(protoTime(x.sup?.at))}<br /><span className="sub">Saved</span></>;
 
   return (
-    <tr className="click" onClick={onOpen}>
+    <tr className="click" onClick={openIfNotSelecting(onOpen)}>
       <td><span className="mono">{x.code}</span><div className="sub">{x.name}</div></td>
       <td data-label="Operator">{shortName(x.op?.by?.name)}</td>
       <td className="n" data-label="Part items">{x.qty}</td>
