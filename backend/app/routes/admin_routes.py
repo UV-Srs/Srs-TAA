@@ -61,19 +61,26 @@ def _managed_user(db: Session, user_id: int) -> User:
 
 # Team member fields: full name is letters and spaces; username and employee ID are letters,
 # numbers, "_" and "-".
-_FULL_NAME_RE = re.compile(r"[^\W\d_]+(?: [^\W\d_]+)*")
-_CODE_RE = re.compile(r"[A-Za-z0-9_-]+")
-_USERNAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{2,29}")
+_FULL_NAME_RE = re.compile(r"(?=.{2,30}$)[^\W\d_]+(?: [^\W\d_]+)*")  # 2-30 characters
+_CODE_RE = re.compile(r"(?=.*[A-Za-z])[A-Za-z0-9_-]{1,10}")  # at least one letter, not only numbers
+_USERNAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{2,19}")
 
 
 def _check_user_fields(full_name: Optional[str], username: Optional[str], employee_id: Optional[str]) -> None:
     """422 when a given field has characters that aren't allowed. None = not being set or changed."""
     if full_name is not None and not _FULL_NAME_RE.fullmatch(full_name):
-        raise HTTPException(status_code=422, detail="Full name can only contain letters and spaces.")
+        raise HTTPException(status_code=422, detail="Full name can only contain letters and spaces, 2 to 30 characters.")
     if employee_id is not None and not _CODE_RE.fullmatch(employee_id):
-        raise HTTPException(status_code=422, detail='Employee ID can only contain letters, numbers, "_" and "-".')
+        raise HTTPException(status_code=422, detail='Employee ID can only contain letters, numbers, "_" and "-", and must include at least one letter. Maximum 10 characters.')
     if username is not None and not _USERNAME_RE.fullmatch(username):
-        raise HTTPException(status_code=422, detail='Username must be 3-30 characters, start with a letter, and use only letters, numbers, "_", "." or "-".')
+        raise HTTPException(status_code=422, detail='Username must be 3-20 characters, start with a letter, and use only letters, numbers, "_", "." or "-".')
+
+
+def _check_password_has_no_spaces(password: str) -> None:
+    if re.search(r"\s", password):
+        raise HTTPException(status_code=422, detail="Password can't contain spaces.")
+    if len(password) > 20:
+        raise HTTPException(status_code=422, detail="Password can be at most 20 characters.")
 
 
 @router.get("/users", response_model=List[UserResponse])
@@ -89,6 +96,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user
         raise HTTPException(status_code=400, detail="Username is required")
     if not payload.password.strip():
         raise HTTPException(status_code=400, detail="Password is required")
+    _check_password_has_no_spaces(payload.password)
     full_name = " ".join(payload.full_name.split())  # trim and single spaces
     _check_user_fields(full_name, username, employee_id)
     if db.query(User).filter(User.username == username).first():
@@ -115,6 +123,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), current_user
         action_type="USER_CREATED",
         details={"created_user_id": user.user_id, "username": user.username, "role": user.role}
     )
+    _tell_admins(db, f"{current_user.full_name} added {user.full_name} ({user.username}) as {user.role}.")
     return user
 
 @router.put("/users/{user_id}", response_model=UserResponse)
@@ -141,12 +150,25 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
     if employee_id and db.query(User).filter(User.employee_id == employee_id, User.user_id != user.user_id).first():
         raise HTTPException(status_code=400, detail="Employee ID already exists")
 
+    # What actually changes, for the admins' notification (never includes the password itself).
+    changes = []
+    if full_name != user.full_name:
+        changes.append(f"name {user.full_name} to {full_name}")
+    if username != user.username:
+        changes.append(f"username {user.username} to {username}")
+    if (employee_id or None) != (user.employee_id or None):
+        changes.append(f"employee ID {user.employee_id or 'none'} to {employee_id or 'none'}")
+    if role != user.role:
+        changes.append(f"role {user.role} to {role}")
+    old_name, old_username = user.full_name, user.username
+
     user.username = username
     user.employee_id = employee_id
     user.full_name = full_name
     user.role = role
     new_password = (payload.password or "").strip()
     if new_password:
+        _check_password_has_no_spaces(new_password)
         user.password_hash = hash_password(new_password)
     db.commit()
     db.refresh(user)
@@ -156,7 +178,20 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         details={"target_user_id": user.user_id, "username": user.username, "role": user.role,
                  "password_changed": bool(new_password)},
     )
+    if new_password:
+        changes.append("password changed")
+    if changes:
+        _tell_admins(db, f"{current_user.full_name} updated the account of {old_name} ({old_username}): " + ", ".join(changes) + ".")
     return user
+
+def _tell_admins(db: Session, text: str) -> None:
+    """Notify the admins about a team change. A failure here never undoes the change itself."""
+    try:
+        send_notification(db=db, roles=["admin"], text=text, kind="user", severity="warn")
+        db.commit()
+    except Exception:
+        db.rollback()
+
 
 def _user_event(db: Session, admin: User, action: str, target: User, text: str) -> None:
     """Audit a change to a user account and tell the admins about it."""

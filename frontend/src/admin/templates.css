@@ -20,7 +20,7 @@
 /* Title with the "i" beside it; hover / focus shows how many lots use the template. */
 .adm-root .tp-title{display:flex;align-items:center;gap:10px}
 .adm-root .tp-usage-i{position:relative;display:inline-grid;place-items:center;flex:none;color:var(--warn,#B7791F);cursor:help;border-radius:50%;outline-offset:3px}
-.adm-root .tp-usage-tip{position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);z-index:50;width:max-content;max-width:320px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--surface);font-size:13px;font-weight:500;line-height:1.4;letter-spacing:normal;white-space:normal;box-shadow:0 8px 24px rgba(15,23,42,.18);opacity:0;visibility:hidden;transition:opacity .12s;pointer-events:none}
+.adm-root .tp-usage-tip{position:absolute;left:-10px;top:calc(100% + 8px);z-index:50;width:max-content;max-width:min(320px,calc(100vw - 64px));padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--surface);font-size:13px;font-weight:500;line-height:1.4;letter-spacing:normal;white-space:normal;box-shadow:0 8px 24px rgba(15,23,42,.18);opacity:0;visibility:hidden;transition:opacity .12s;pointer-events:none}
 .adm-root .tp-usage-i:hover .tp-usage-tip,.adm-root .tp-usage-i:focus-visible .tp-usage-tip{opacity:1;visibility:visible}
 
 /* Section heading with an action button on the right */

@@ -186,6 +186,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
             type="text"
             value={scanInput}
             onChange={(e) => setScanInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (scanInput.trim() && !isResolving) { handleProcessCode(scanInput); setScanInput(''); } } }}
             placeholder="Or enter the barcode number"
             className="flex-1 min-w-0 px-4 py-3 bg-white border border-slate-300 hover:border-slate-400 focus:border-brand focus:ring-2 focus:ring-brand/20 rounded-xl text-sm text-slate-800 placeholder-slate-400 outline-none transition-all"
           />
@@ -241,6 +242,7 @@ export const UniversalScanBar: React.FC<UniversalScanBarProps> = ({
               type="text"
               value={scanInput}
               onChange={(e) => setScanInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (scanInput.trim() && !isResolving) { handleProcessCode(scanInput); setScanInput(''); } } }}
               placeholder="Search or scan barcode (e.g. 18351M62Q50-260818-01)..."
               className="w-full pl-9 pr-20 py-2.5 bg-[var(--surface2)] border border-[var(--line2)] hover:border-[var(--primary)] focus:border-[var(--primary)] focus:bg-[var(--surface)] rounded-xl text-xs font-medium text-[var(--ink)] placeholder-[var(--muted)] transition-all outline-none mono"
             />

@@ -180,6 +180,8 @@ export interface LotRow {
   supervisor: string | null;
   prepared_by_name: string | null;
   checked_by_name: string | null;
+  prepared_by_username?: string | null;
+  checked_by_username?: string | null;
   items_checked: number;
   operator_ng: number;
   ng_count: number;
@@ -242,10 +244,10 @@ export interface DashAttentionRow {
 }
 export interface DashAttentionPage { items: DashAttentionRow[]; total: number; page: number; page_size: number }
 export interface DashOperatorRow {
-  id: number; name: string; lots: number; items: number; bad: number; rate: number;
+  id: number; name: string; username?: string; lots: number; items: number; bad: number; rate: number;
   current: { done: number; qty: number } | null;
 }
-export interface DashSupervisorRow { id: number; name: string; lots: number; approved: number; rejected: number; out_of_spec: number }
+export interface DashSupervisorRow { id: number; name: string; username?: string; lots: number; approved: number; rejected: number; out_of_spec: number }
 
 const dashQuery = (params: Record<string, string | number | undefined>) => {
   const sp = new URLSearchParams();

@@ -22,13 +22,18 @@ import { isSuperAdmin } from '../lib/roles';
  * The Super Admin's own account is not listed here and can't be changed from the app.
  */
 
-/** Full name: letters and single spaces between words. */
-const NAME_RE = /^\p{L}+(?: \p{L}+)*$/u;
-/** Username and employee ID: letters, numbers, "_" and "-". */
-const CODE_RE = /^[A-Za-z0-9_-]+$/;
-/** Username: 3-30 characters, starts with a letter, then letters, numbers, "_", "." or "-". */
-const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{2,29}$/;
-const USERNAME_MSG = 'Username must be 3-30 characters, start with a letter, and use only letters, numbers, "_", "." or "-".';
+/** Full name: letters and single spaces between words, 2-30 characters. */
+const NAME_RE = /^(?=.{2,30}$)\p{L}+(?: \p{L}+)*$/u;
+const NAME_MAX = 30;
+const CODE_MAX = 10;
+const USERNAME_MAX = 20;
+const PASSWORD_MAX = 20;
+/** Employee ID: letters, numbers, "_" and "-", with at least one letter (not only numbers). */
+const CODE_RE = /^(?=.*[A-Za-z])[A-Za-z0-9_-]{1,10}$/;
+const CODE_MSG = 'Employee ID can only contain letters, numbers, "_" and "-", and must include at least one letter. Maximum 10 characters.';
+/** Username: 3-20 characters, starts with a letter, then letters, numbers, "_", "." or "-". */
+const USERNAME_RE = /^[A-Za-z][A-Za-z0-9_.-]{2,19}$/;
+const USERNAME_MSG = 'Username must be 3-20 characters, start with a letter, and use only letters, numbers, "_", "." or "-".';
 
 const opStats = (u: TeamMember) => u.stats as TeamOperatorStats | null;
 const supStats = (u: TeamMember) => u.stats as TeamSupervisorStats | null;
@@ -127,11 +132,11 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
     const original = editingUserId ? [...operators, ...supervisors, ...admins].find((u) => u.user_id === editingUserId) : undefined;
     const changed = (now: string, before?: string | null) => !original || now.toLowerCase() !== (before || '').toLowerCase();
     if (changed(cleanName, original?.full_name) && !NAME_RE.test(cleanName)) {
-      setFormError('Full name can only contain letters and spaces.');
+      setFormError('Full name can only contain letters and spaces, 2 to 30 characters.');
       return;
     }
     if (cleanEmpNo && changed(cleanEmpNo, original?.employee_id) && !CODE_RE.test(cleanEmpNo)) {
-      setFormError('Employee ID can only contain letters, numbers, "_" and "-".');
+      setFormError(CODE_MSG);
       return;
     }
     if (changed(cleanUsername, original?.username) && !USERNAME_RE.test(cleanUsername)) {
@@ -206,7 +211,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
   const operators = opQ.data?.items ?? [];
   const supervisors = supQ.data?.items ?? [];
   const admins = admQ.data?.items ?? [];
-  const colCount = canManage ? 8 : 7;
+  const colCount = canManage ? 9 : 8;
   const pagerOf = (data: { total: number } | null, page: number, onPage: (p: number) => void) => {
     const total = data?.total ?? 0;
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -225,14 +230,14 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
       fetchTeamPage('supervisor', 1, 1000).catch(() => null),
     ]);
     if (!allOps || !allSups) { setStatusMsg({ type: 'error', text: 'Could not download the team. Please try again.' }); return; }
-    const rows: (string | number)[][] = [['Role', 'Name', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
+    const rows: (string | number)[][] = [['Role', 'Name', 'Username', 'Employee ID', 'Lots', 'Part items checked', 'Bad part items', 'Bad rate %', 'Approved', 'On hold', 'Rejected', 'Out of spec']];
     allOps.items.forEach((u) => {
       const r = opStats(u);
-      rows.push(['Operator', u.full_name, u.employee_id || u.username, r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
+      rows.push(['Operator', u.full_name, u.username, u.employee_id || '', r?.lots ?? 0, r?.items ?? 0, r?.bad ?? 0, (r?.rate ?? 0).toFixed(2), '', '', '', '']);
     });
     allSups.items.forEach((u) => {
       const r = supStats(u);
-      rows.push(['Supervisor', u.full_name, u.employee_id || u.username, r?.lots ?? 0, '', '', '', r?.approved ?? 0, r?.on_hold ?? 0, r?.rejected ?? 0, r?.out_of_spec ?? 0]);
+      rows.push(['Supervisor', u.full_name, u.username, u.employee_id || '', r?.lots ?? 0, '', '', '', r?.approved ?? 0, r?.on_hold ?? 0, r?.rejected ?? 0, r?.out_of_spec ?? 0]);
     });
     const csvContent = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -288,11 +293,12 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
         <span className="av">{u.full_name.charAt(0).toUpperCase()}</span>
         <span>
           <b>{u.full_name}</b>
-          <small>{u.employee_id || u.username}</small>
+          {u.employee_id && <small>{u.employee_id}</small>}
         </span>
       </div>
     </td>
   );
+  const userCell = (u: User) => <td data-label="Username"><span className="sub">{u.username}</span></td>;
 
   // Team sections. The Super Admin sees Admins, Supervisors, Operators; the Admin sees Operators,
   // Supervisors, Admins.
@@ -305,6 +311,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Username</th>
                   <th className="n">Lots</th>
                   <th className="n">Part items</th>
                   <th className="n">Bad</th>
@@ -323,6 +330,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
                     return (
                       <tr key={u.user_id}>
                         {personCell(u)}
+                        {userCell(u)}
                         <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
                         <td className="n" data-label="Part items">{(r?.items ?? 0).toLocaleString('en-IN')}</td>
                         <td className="n" data-label="Bad">{r?.bad ?? 0}</td>
@@ -349,6 +357,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Username</th>
                   <th className="n">Lots</th>
                   <th className="n">Approved</th>
                   <th className="n">Rejected</th>
@@ -367,6 +376,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
                     return (
                       <tr key={u.user_id}>
                         {personCell(u)}
+                        {userCell(u)}
                         <td className="n" data-label="Lots">{r?.lots ?? 0}</td>
                         <td className="n" data-label="Approved">{r?.approved ?? 0}</td>
                         <td className="n" data-label="Rejected">{r?.rejected ?? 0}</td>
@@ -393,17 +403,19 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Username</th>
                   <th>Status</th>
                   {canManage && <th className="acts">Action</th>}
                 </tr>
               </thead>
               <tbody>
                 {admins.length === 0 ? (
-                  <tr><td colSpan={canManage ? 3 : 2} className="sub">No admins yet.</td></tr>
+                  <tr><td colSpan={canManage ? 4 : 3} className="sub">No admins yet.</td></tr>
                 ) : (
                   admins.map((u) => (
                     <tr key={u.user_id}>
                       {personCell(u)}
+                      {userCell(u)}
                       {renderActs(u)}
                     </tr>
                   ))
@@ -445,11 +457,11 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
           <div className="ugrid">
             <label>
               Full name
-              <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Kiran Rao" />
+              <input type="text" required maxLength={NAME_MAX} value={fullName} onChange={(e) => setFullName(e.target.value.replace(/[^\p{L} ]/gu, ''))} placeholder="e.g. Kiran Rao" />
             </label>
             <label>
               Employee ID
-              <input type="text" value={employeeId} onChange={(e) => setEmployeeId(e.target.value.toUpperCase())} placeholder="e.g. EMP-1042" />
+              <input type="text" maxLength={CODE_MAX} value={employeeId} onChange={(e) => setEmployeeId(e.target.value.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase())} placeholder="e.g. EMP-1042" />
             </label>
             <label>
               Role
@@ -468,7 +480,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
             </label>
             <label>
               Username
-              <input type="text" required value={empId} onChange={(e) => setEmpId(e.target.value)} placeholder="e.g. kiran.rao" />
+              <input type="text" required maxLength={USERNAME_MAX} value={empId} onChange={(e) => setEmpId(e.target.value.replace(/[^A-Za-z0-9_.-]/g, ''))} placeholder="e.g. kiran.rao" />
             </label>
             <label>
               {editingUserId ? 'New password' : 'Password'}
@@ -476,7 +488,8 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
                 type="text"
                 required={!editingUserId}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                maxLength={PASSWORD_MAX}
+                onChange={(e) => setPassword(e.target.value.replace(/\s/g, ''))}
                 placeholder={editingUserId ? 'Leave blank to keep current' : 'Set a password'}
               />
             </label>
@@ -526,7 +539,7 @@ export const AdminUserManagement: React.FC<AdminUserManagementProps> = ({ canMan
           onConfirm={() => handleConfirmDelete(deletingUser)}
           onCancel={closeDelete}
         >
-          <b>{deletingUser.full_name}</b> ({deletingUser.employee_id || deletingUser.username}) will be removed from the team
+          <b>{deletingUser.full_name}</b> ({deletingUser.username}{deletingUser.employee_id ? ` · ${deletingUser.employee_id}` : ''}) will be removed from the team
           and won't be able to sign in. This can't be undone.
         </ConfirmDialog>
       )}

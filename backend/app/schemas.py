@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional, List, Any, Dict
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from backend.app import config
 from backend.app.lot_barcode import PART_NO_LENGTH, PART_NO_RE
 
 # --- User & Auth ---
@@ -196,6 +197,9 @@ class ControlItemResponse(ControlItemBase):
         from_attributes = True
 
 # --- Sheet Template ---
+# Vendor / customer names: letters, numbers, spaces and . , & ( ) ' / - only (no other special characters).
+_COMPANY_NAME_RE = re.compile(r"[^\W_](?:[^\W_]|[ .,&()'/\-])*", re.UNICODE)
+
 class SheetTemplateCreate(BaseModel):
     sheet_id: str
     document_title: str
@@ -208,7 +212,7 @@ class SheetTemplateCreate(BaseModel):
     part_category: Optional[str] = "MAIN PART"
     # Rules: measured spot checks the supervisor must do per lot (fewer when the lot has fewer good parts),
     # the most parts an operator may enter as a lot's quantity, samples per supervisor dimension, frequency.
-    spot_check_count: int = Field(default=3, ge=1, le=50)
+    spot_check_count: int = Field(default=config.DEFAULT_SPOT_CHECKS, ge=1, le=50)
     max_lot_quantity: int = Field(default=5000, ge=1, le=100000)
     # No longer shown on the form; kept so older clients can still send it.
     lot_size: int = Field(default=250, ge=1, le=5000)
@@ -248,10 +252,12 @@ class SheetTemplateCreate(BaseModel):
 
     @field_validator("part_name", "model_name", "vendor_name", "customer_name")
     @classmethod
-    def _optional_text(cls, v: Optional[str]) -> Optional[str]:
+    def _optional_text(cls, v: Optional[str], info) -> Optional[str]:
         v = _clean(v)
         if v and len(v) > 150:
             raise ValueError("must be 150 characters or fewer")
+        if v and info.field_name in ("vendor_name", "customer_name") and not _COMPANY_NAME_RE.fullmatch(v):
+            raise ValueError("can only contain letters, numbers, spaces and . , & ( ) ' / -")
         return v
 
     @field_validator("part_category")
@@ -280,7 +286,7 @@ class SheetTemplateResponse(BaseModel):
     vendor_name: Optional[str] = None
     customer_name: Optional[str] = None
     part_category: Optional[str] = "MAIN PART"
-    spot_check_count: int = 3
+    spot_check_count: int = config.DEFAULT_SPOT_CHECKS
     max_lot_quantity: int = 5000
     lot_size: int = 250
     samples_per_lot: Optional[int] = None

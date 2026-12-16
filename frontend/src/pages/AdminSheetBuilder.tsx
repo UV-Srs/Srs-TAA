@@ -295,6 +295,7 @@ export const AdminSheetBuilder: React.FC<AdminSheetBuilderProps> = ({ readOnly =
     setShowErrors(true);
     if (clientValidation.total > 0) {
       setBanner({ type: 'error', kind: 'validation', text: 'Some fields need attention. Fix the highlighted items before saving.' });
+      setErrorJump((j) => j + 1); // scroll to the first field that needs attention
       return;
     }
     // One template per part number: stop before the server has to refuse it.

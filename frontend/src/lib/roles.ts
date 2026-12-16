@@ -46,7 +46,7 @@ export const scanErrorMessage = (err: unknown, code: string, role?: string | nul
         : `“${code}” is not a lot barcode. Scan the lot barcode on the lot (25 letters and digits).`;
     }
     if (isAdminRole(role)) {
-      return `No lot for “${code}”. Lots are created by operators when they scan the lot barcode.`;
+      return `No template or lot found for “${code}”. If this is a new part, create a template for it first.`;
     }
     return lotNotCreatedMessage(code);
   }

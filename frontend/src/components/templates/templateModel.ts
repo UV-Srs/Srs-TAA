@@ -180,6 +180,7 @@ export function moveWithinSection(items: DraftItem[], uid: string, dir: -1 | 1):
 
 export const SPOT_COUNT_MAX = 50;
 export const LOT_SIZE_MAX = 5000;
+export const DEFAULT_SPOT_COUNT = Math.max(1, parseInt(import.meta.env.VITE_DEFAULT_SPOT_CHECKS ?? '3', 10) || 3);
 /** Highest "max quantity allowed in lot" an Admin can set, and the value a new template starts with. */
 export const MAX_LOT_QUANTITY_LIMIT = 100000;
 export const DEFAULT_MAX_LOT_QUANTITY = 5000;
@@ -219,7 +220,7 @@ export function parseSpotCount(v: string): number | null {
 export function blankTemplate(): DraftTemplate {
   return {
     sheet_id: '', document_title: '', part_no: '', part_name: '', model_name: '',
-    vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: '3',
+    vendor_name: '', customer_name: '', part_category: 'MAIN PART', spot_check_count: String(DEFAULT_SPOT_COUNT),
     max_lot_quantity: String(DEFAULT_MAX_LOT_QUANTITY), lot_size: '250', samples_per_lot: '',
     frequency: DEFAULT_FREQUENCY, items: [],
   };
@@ -248,7 +249,7 @@ export function toDraft(s: SheetTemplate): DraftTemplate {
     vendor_name: s.vendor_name || '',
     customer_name: s.customer_name || '',
     part_category: s.part_category || 'MAIN PART',
-    spot_check_count: String(s.spot_check_count ?? 3),
+    spot_check_count: String(s.spot_check_count ?? DEFAULT_SPOT_COUNT),
     max_lot_quantity: String(s.max_lot_quantity ?? DEFAULT_MAX_LOT_QUANTITY),
     lot_size: String(s.lot_size ?? 250),
     samples_per_lot: s.samples_per_lot != null ? String(s.samples_per_lot) : '',
@@ -268,7 +269,7 @@ export function toPayload(d: DraftTemplate): SheetTemplate {
     vendor_name: d.vendor_name.trim(),
     customer_name: d.customer_name.trim(),
     part_category: d.part_category,
-    spot_check_count: parseSpotCount(d.spot_check_count) ?? 3,
+    spot_check_count: parseSpotCount(d.spot_check_count) ?? DEFAULT_SPOT_COUNT,
     max_lot_quantity: parseWhole(d.max_lot_quantity, 1, MAX_LOT_QUANTITY_LIMIT) ?? DEFAULT_MAX_LOT_QUANTITY,
     lot_size: parseWhole(d.lot_size, 1, LOT_SIZE_MAX) ?? 250,
     samples_per_lot: parseWhole(d.samples_per_lot, SAMPLE_MIN, SAMPLE_MAX),

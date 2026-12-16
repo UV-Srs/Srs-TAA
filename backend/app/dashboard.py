@@ -302,7 +302,7 @@ def operators(db: Session, period: Period) -> List[Dict[str, Any]]:
         bad = sum(v.operator_ng() for v in mine)
         cur = current.get(u.user_id)
         out.append({
-            "id": u.user_id, "name": short_name(u.full_name), "lots": len(mine), "items": items, "bad": bad,
+            "id": u.user_id, "name": short_name(u.full_name), "username": u.username, "lots": len(mine), "items": items, "bad": bad,
             "rate": (bad / items * 100) if items else 0,
             "current": {"done": cur.done_parts(), "qty": cur.qty} if cur else None,
         })
@@ -315,7 +315,7 @@ def supervisors(db: Session, period: Period) -> List[Dict[str, Any]]:
     for u in db.query(User).filter(User.role == "supervisor").order_by(User.user_id).all():
         mine = [v for v in reviewed if sup_by(v.b) == u.user_id]
         out.append({
-            "id": u.user_id, "name": short_name(u.full_name), "lots": len(mine),
+            "id": u.user_id, "name": short_name(u.full_name), "username": u.username, "lots": len(mine),
             "approved": sum(v.decided("Approved") for v in mine),
             "rejected": sum(v.decided("Rejected") for v in mine),
             "out_of_spec": sum(v.out_of_spec() for v in mine),

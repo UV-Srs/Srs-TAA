@@ -1,6 +1,6 @@
 import React from 'react';
 import type { DraftTemplate, FieldErrors } from './templateModel';
-import { DEFAULT_MAX_LOT_QUANTITY, MAX_LOT_QUANTITY_LIMIT, SAMPLE_MAX, SPOT_COUNT_MAX } from './templateModel';
+import { DEFAULT_MAX_LOT_QUANTITY, DEFAULT_SPOT_COUNT, MAX_LOT_QUANTITY_LIMIT, SAMPLE_MAX, SPOT_COUNT_MAX } from './templateModel';
 
 type RuleField = 'max_lot_quantity' | 'samples_per_lot' | 'spot_check_count' | 'frequency';
 
@@ -55,7 +55,7 @@ export const RulesTab: React.FC<RulesTabProps> = ({ draft, errors, onChange }) =
           <input
             className={`ti tnum ${errors.spot_check_count ? 'bad' : ''}`}
             inputMode="numeric"
-            placeholder="3"
+            placeholder={String(DEFAULT_SPOT_COUNT)}
             value={draft.spot_check_count}
             onChange={(e) => onChange('spot_check_count', e.target.value)}
           />

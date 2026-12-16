@@ -541,12 +541,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
             <button type="submit" className="btn primary" disabled={scanBusy}>Open</button>
           </form>
-          {scanErr && <p className="err scanerr">{scanErr}</p>}
-          {scanErr && scanErrPart && (
-            <button type="button" className="btn primary dz-createtpl" onClick={() => { setScanErr(''); setScanErrPart(null); requestCreateTemplate(scanErrPart); }}>
-              <FilePlus2 className="w-4 h-4" aria-hidden="true" />Create template for {scanErrPart}
-            </button>
-          )}
+          {/* Errors open the scan error dialog — no inline red text, no "Create lot" */}
           <div className="dz-scanacts">
             <button type="button" className="btn primary" onClick={() => { setScanErr(''); if (liveCameraAvailable()) setCamOpen(true); else photoRef.current?.click(); }} disabled={scanBusy}>Scan with camera</button>
             <button type="button" className="btn" onClick={() => photoRef.current?.click()} disabled={scanBusy}>Upload photo</button>
@@ -699,18 +694,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
           </div>
           <table className="vt dz-t ctable">
-            <thead><tr><th>Name</th><th className="n">Lots</th><th className="n">Part items</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th><th className="n">Lots</th><th className="n">Part items</th><th className="n">Bad</th><th>Bad rate</th><th>Now</th></tr></thead>
             <tbody>
               {v.opRows.length ? v.opRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
                   <td className="ct-h"><b>{r.name}</b></td>
+                  <td data-label="Username">{r.username ? <span className="sub">{r.username}</span> : '—'}</td>
                   <td className="n" data-label="Lots">{r.lots}</td>
                   <td className="n" data-label="Part items">{r.items.toLocaleString('en-IN')}</td>
                   <td className="n" data-label="Bad">{r.bad}</td>
                   <td data-label="Bad rate"><span className="dz-mini"><i className={r.rate > 1 ? 'over' : ''} style={{ width: `${Math.min(100, (r.rate / 3) * 100)}%` }} /></span> {r.rate.toFixed(2)}%</td>
                   <td data-label="Now">{r.current ? <span className="pill info sm">{r.current.done}/{r.current.qty}</span> : <span className="sub">Idle</span>}</td>
                 </tr>
-              )) : <tr><td colSpan={6} className="sub">No operators yet.</td></tr>}
+              )) : <tr><td colSpan={7} className="sub">No operators yet.</td></tr>}
             </tbody>
           </table>
         </section>
@@ -720,17 +716,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button type="button" className="linkbtn dz-va" onClick={onOpenTeam}>View all ›</button>
           </div>
           <table className="vt dz-t ctable">
-            <thead><tr><th>Name</th><th className="n">Lots reviewed</th><th className="n">Approved</th><th className="n">Rejected</th><th className="n">Out of spec</th></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th><th className="n">Lots reviewed</th><th className="n">Approved</th><th className="n">Rejected</th><th className="n">Out of spec</th></tr></thead>
             <tbody>
               {v.supRows.length ? v.supRows.slice(0, 2).map((r) => (
                 <tr key={r.id}>
                   <td className="ct-h"><b>{r.name}</b></td>
+                  <td data-label="Username">{r.username ? <span className="sub">{r.username}</span> : '—'}</td>
                   <td className="n" data-label="Lots reviewed">{r.lots}</td>
                   <td className="n" data-label="Approved">{r.approved}</td>
                   <td className="n" data-label="Rejected">{r.rejected}</td>
                   <td className="n" data-label="Out of spec">{r.out_of_spec}</td>
                 </tr>
-              )) : <tr><td colSpan={5} className="sub">No supervisors yet.</td></tr>}
+              )) : <tr><td colSpan={6} className="sub">No supervisors yet.</td></tr>}
             </tbody>
           </table>
         </section>
@@ -796,8 +793,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const lot = {
                     batch_id: r.id, lot_number: r.code, lot_name: `Lot ${r.code.slice(-9, -3) || r.id}`,
                     part_no: r.part_no || '—', part_name: r.part_name || '—', lot_quantity: r.qty,
-                    status_category: r.status as StatusFilter, operator_name: r.prepared_by_name || '—',
-                    supervisor_name: r.checked_by_name || '—', ng_count: r.ng_count, rev: r.round,
+                    status_category: r.status as StatusFilter, operator_name: r.prepared_by_name || '—', operator_user: r.prepared_by_username || '',
+                    supervisor_name: r.checked_by_name || '—', supervisor_user: r.checked_by_username || '', ng_count: r.ng_count, rev: r.round,
                     updated_short: fmtDateIST(r.updated_at || r.date || ''),
                   };
                   return (
@@ -810,8 +807,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <span className="mono">{lot.part_no}</span>
                       <div className="sub">{lot.part_name}</div>
                     </td>
-                    <td data-label="Operator">{lot.operator_name}</td>
-                    <td data-label="Supervisor">{lot.supervisor_name}</td>
+                    <td data-label="Operator">{lot.operator_name}{lot.operator_user && <div className="sub">{lot.operator_user}</div>}</td>
+                    <td data-label="Supervisor">{lot.supervisor_name}{lot.supervisor_user && <div className="sub">{lot.supervisor_user}</div>}</td>
                     <td className="n" data-label="Part items">{lot.lot_quantity}</td>
                     <td data-label="Bad" className={`n ${typeof lot.ng_count === 'number' && lot.ng_count > 0 ? 'ngc' : ''}`}>
                       {typeof lot.ng_count === 'number' ? lot.ng_count : '—'}
@@ -873,6 +870,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           onUnavailable={(msg) => { setCamOpen(false); setScanErrPart(null); setScanErr(msg); }}
           onClose={() => setCamOpen(false)}
         />
+      )}
+
+      {/* ── Scan error dialog: shown when a scanned code has no template / lot.
+           Admin cannot create lots — only "Create template" is offered. ── */}
+      {scanErr && (
+        <>
+          <div className="modal-bg" onClick={() => { setScanErr(''); setScanErrPart(null); }} />
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="scan-err-title">
+            <div className="modal-h">
+              <h3 id="scan-err-title">{scanErrPart ? 'No template found' : 'No such code'}</h3>
+            </div>
+            <div className="modal-b">
+              <p style={{ margin: 0, fontSize: 14 }}>{scanErr}</p>
+              {scanErrPart && (
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                  Create a template for part <strong>{scanErrPart}</strong> to start inspecting this part.
+                </p>
+              )}
+            </div>
+            <div className="modal-f">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => { setScanErr(''); setScanErrPart(null); }}
+              >
+                Cancel
+              </button>
+              <span className="grow" />
+              {scanErrPart ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => { setScanErr(''); setScanErrPart(null); requestCreateTemplate(scanErrPart); }}
+                >
+                  <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+                  Create template
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => { setScanErr(''); setScanErrPart(null); onTemplateResolved(''); }}
+                >
+                  Go to Templates
+                </button>
+              )}
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

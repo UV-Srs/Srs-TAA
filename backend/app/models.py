@@ -4,6 +4,7 @@ from sqlalchemy import (
     ForeignKey, Float, JSON, UniqueConstraint, Index, text as sql_text
 )
 from sqlalchemy.orm import relationship
+from backend.app import config
 from backend.app.db_base import Base
 
 class User(Base):
@@ -48,7 +49,8 @@ class SheetTemplate(Base):
     is_default = Column(Boolean, nullable=False, default=False)
     # How many good items the supervisor must spot check per lot (admin-editable per sheet, e.g. 5 or 10).
     # Rules (admin Templates screen). spot_check_count: measured spot checks the supervisor must do per lot.
-    spot_check_count = Column(Integer, nullable=False, default=3, server_default="3")
+    # server_default must equal DEFAULT_SPOT_CHECKS; update it in a migration if you change the default.
+    spot_check_count = Column(Integer, nullable=False, default=lambda: config.DEFAULT_SPOT_CHECKS, server_default="3")
     # Standard parts per lot. No longer shown or used (the operator enters each lot's quantity); kept so
     # older data and clients still work.
     lot_size = Column(Integer, nullable=False, default=250, server_default="250")

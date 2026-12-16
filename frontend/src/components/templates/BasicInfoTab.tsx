@@ -18,6 +18,9 @@ interface BasicInfoTabProps {
 }
 
 /** "Part details" section (reference section.ts + .tp-pd). */
+/** Vendor / customer names: letters, numbers, spaces and . , & ( ) ' / - only. */
+const companyText = (v: string) => v.replace(/[^\p{L}\p{N} .,&()'/-]/gu, '');
+
 export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew, serverErrors, onChange, onScan, onPartNoBlur }) => {
   const err = (f: string) => errors[f] || serverErrors[f];
 
@@ -110,7 +113,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           <input
             id="tpl-vendor"
             value={draft.vendor_name}
-            onChange={(e) => onChange('vendor_name', e.target.value)}
+            onChange={(e) => onChange('vendor_name', companyText(e.target.value))}
             placeholder="Vendor"
             className={inputCls()}
           />
@@ -120,7 +123,7 @@ export const BasicInfoTab: React.FC<BasicInfoTabProps> = ({ draft, errors, isNew
           <input
             id="tpl-customer"
             value={draft.customer_name}
-            onChange={(e) => onChange('customer_name', e.target.value)}
+            onChange={(e) => onChange('customer_name', companyText(e.target.value))}
             placeholder="Customer"
             className={inputCls()}
           />

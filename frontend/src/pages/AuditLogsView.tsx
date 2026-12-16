@@ -180,7 +180,7 @@ export const AuditLogsView: React.FC = () => {
             <span>User</span>
             <select value={userId} onChange={(e) => setUserId(e.target.value)}>
               <option value="">All users</option>
-              {users.map((u) => <option key={u.user_id} value={String(u.user_id)}>{u.full_name}</option>)}
+              {users.map((u) => <option key={u.user_id} value={String(u.user_id)}>{u.full_name} ({u.username})</option>)}
             </select>
           </label>
           <label className="au-f">

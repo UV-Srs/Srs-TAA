@@ -26,6 +26,7 @@ from backend.app.models import (
     AuditLog, BatchCellResponse, InspectionBatch, InspectionDecision,
     SheetTemplate, SupervisorLotReview, TemplateControlItem, User,
 )
+from backend.app import config
 from backend.app.supervisor_locks import lock_holder
 
 # Backend status -> prototype status
@@ -44,7 +45,7 @@ COMPLETED = {"APPROVED", "REJECTED"}
 # A lot cannot be saved until the supervisor has spot-checked the sheet's number of good items
 # (SheetTemplate.spot_check_count, set by the admin in the template's Rules; fewer when the lot has fewer
 # good items), each with every dimension measured. Fallback when a sheet has no value:
-DEFAULT_SPOT_CHECKS = 3
+DEFAULT_SPOT_CHECKS = config.DEFAULT_SPOT_CHECKS
 # Kept for imports and old callers: the default number of required spot checks.
 SPOT_CHECKS_REQUIRED = DEFAULT_SPOT_CHECKS
 
@@ -52,7 +53,7 @@ SPOT_CHECKS_REQUIRED = DEFAULT_SPOT_CHECKS
 def spot_limit(template: Optional["SheetTemplate"]) -> int:
     """How many spot checks this lot's sheet asks the supervisor for."""
     n = getattr(template, "spot_check_count", None) if template else None
-    return n if isinstance(n, int) and n > 0 else DEFAULT_SPOT_CHECKS
+    return n if isinstance(n, int) and n > 0 else config.DEFAULT_SPOT_CHECKS
 
 
 def spots_needed(parts: List[Optional[Dict[str, Any]]], limit: int = DEFAULT_SPOT_CHECKS) -> int:

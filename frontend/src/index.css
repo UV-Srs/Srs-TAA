@@ -457,3 +457,6 @@ table:not(.rt):not(.opi-rt) th, table:not(.rt):not(.opi-rt) td { text-align: lef
 .selmenu-opt.act { background: var(--sm-soft); color: var(--sm-primary); }
 .selmenu-opt.dis { opacity: .45; cursor: default; }
 .selmenu-grp { padding: 8px 12px 4px; font-size: 12px; font-weight: 600; color: var(--sm-muted); }
+
+/* Edge/IE show their own reveal-password eye; the app has its own button */
+input[type="password"]::-ms-reveal,input[type="password"]::-ms-clear{display:none}

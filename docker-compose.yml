@@ -35,6 +35,10 @@ services:
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       RATE_LIMIT_MODE: ${RATE_LIMIT_MODE:-enforce}
+      # Business rules — set these in .env to override the defaults
+      LOT_SCAN_LIMIT: ${LOT_SCAN_LIMIT:-50}
+      LOT_CREATE_LIMIT: ${LOT_CREATE_LIMIT:-50}
+      DEFAULT_SPOT_CHECKS: ${DEFAULT_SPOT_CHECKS:-3}
     ports:
       # host port : container port. Default 8020; override with APP_PORT in .env.
       - "${APP_PORT:-8020}:8000"

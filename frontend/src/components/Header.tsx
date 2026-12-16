@@ -430,8 +430,8 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="font-semibold text-[var(--ink)] block leading-tight truncate max-w-[120px]">
                   {user.full_name}
                 </span>
-                <span className="text-[11px] text-[var(--muted)] font-medium capitalize">
-                  {user.role}
+                <span className="text-[11px] text-[var(--muted)] font-medium">
+                  {roleLabel(user.role)}
                 </span>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
@@ -447,8 +447,8 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="font-semibold text-[var(--ink)] truncate text-xs">{user.full_name}</p>
-                      <p className="text-[11px] text-[var(--muted)] font-medium capitalize mt-0.5">
-                        {user.role} • @{user.username}
+                      <p className="text-[11px] text-[var(--muted)] font-medium mt-0.5">
+                        {roleLabel(user.role)} · @{user.username}
                       </p>
                     </div>
                   </div>

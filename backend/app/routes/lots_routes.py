@@ -64,6 +64,8 @@ def _row(db: Session, b: InspectionBatch, users: dict) -> dict:
         # Dashboard table: the operator and supervisor recorded on the lot.
         "prepared_by_name": prepared.full_name if prepared else None,
         "checked_by_name": checked.full_name if checked else None,
+        "prepared_by_username": prepared.username if prepared else None,
+        "checked_by_username": checked.username if checked else None,
         "items_checked": bad["items_checked"],
         "operator_ng": bad["operator_ng"],
         "ng_count": bad["ng_count"],

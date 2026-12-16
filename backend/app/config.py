@@ -65,6 +65,10 @@ WS_MAX_CONNECTIONS_PER_USER = int(os.getenv("WS_MAX_CONNECTIONS_PER_USER", 5))
 LOT_SCAN_LIMIT = int(os.getenv("LOT_SCAN_LIMIT", 50))
 LOT_CREATE_LIMIT = int(os.getenv("LOT_CREATE_LIMIT", 50))
 
+# Default number of spot checks a supervisor must complete per lot when the template does not set one.
+# Must match the server_default on the spot_check_count DB column (migration 0010).
+DEFAULT_SPOT_CHECKS = int(os.getenv("DEFAULT_SPOT_CHECKS", 3))
+
 
 # --- Rate limits (all tunable from the environment; the values below are the defaults) ---
 def _int(name: str, default: int) -> int:

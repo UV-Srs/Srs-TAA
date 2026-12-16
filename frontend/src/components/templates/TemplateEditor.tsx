@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Info } from 'lucide-react';
 import { BasicInfoTab } from './BasicInfoTab';
 import { ItemsTab } from './ItemsTab';
@@ -43,6 +43,27 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
 }) => {
   const handleSave = () => onSave();
 
+  // After a save is refused (missing required field, server rejection), take the user to the first
+  // field that needs attention: scroll it to the middle of the screen and put the cursor in it.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!errorJump) return;
+    const id = window.requestAnimationFrame(() => {
+      const root = rootRef.current;
+      if (!root) return;
+      let target = root.querySelector<HTMLElement>('input.bad, select.bad, textarea.bad');
+      if (!target) {
+        const msg = root.querySelector<HTMLElement>('.tpf .err, p.err');
+        target = msg?.parentElement?.querySelector<HTMLElement>('input, select, textarea') ?? msg ?? null;
+      }
+      if (!target) return;
+      const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+      if (typeof target.focus === 'function') target.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [errorJump]);
+
   const sectionItemErrors = validation.items;
 
   // Text for the "i" beside the title, e.g. "Used by 3 lots (2 with inspection data)."
@@ -53,7 +74,7 @@ export const TemplateEditor: React.FC<TemplateEditorProps> = ({
     : '';
 
   return (
-    <div className="tp-ed one">
+    <div className="tp-ed one" ref={rootRef}>
       {notice}
 
       <div className="tp-head">
